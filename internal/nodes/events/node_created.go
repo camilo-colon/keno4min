@@ -36,19 +36,6 @@ type NodeCreatedJackpot struct {
 	ContributionBps int64 `json:"contributionBps"`
 }
 
-// ToDomain returns nil for a nil receiver.
-func (j *NodeCreatedJackpot) ToDomain() *nodes.Jackpot {
-	if j == nil {
-		return nil
-	}
-	return &nodes.Jackpot{
-		SeedCents:       j.SeedCents,
-		MinCents:        j.MinCents,
-		MaxCents:        j.MaxCents,
-		ContributionBps: j.ContributionBps,
-	}
-}
-
 func (n NodeCreated) Type() string {
 	return NodeCreatedType
 }

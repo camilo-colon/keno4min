@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/cronos/keno4min/internal/common"
+	"github.com/cronos/keno4min/internal/nodes"
 	"github.com/cronos/keno4min/internal/nodes/events"
 	"github.com/cronos/keno4min/internal/nodes/usecase"
 )
@@ -36,7 +37,7 @@ func (h NodeCreatedSubscriber) On(ctx context.Context, domainEvent common.Domain
 		Currency:     event.Currency,
 		BalanceCents: event.BalanceCents,
 		Active:       event.Active,
-		Jackpot:      event.Jackpot.ToDomain(),
+		Jackpot:      toJackpot(event.Jackpot),
 	})
 }
 
@@ -46,4 +47,17 @@ func (n NodeCreatedSubscriber) SubscribeTo() []common.DomainEvent {
 
 func (n NodeCreatedSubscriber) Name() string {
 	return "cronos.keno4min.node.create_on_node_created"
+}
+
+// toJackpot returns nil when the event carries no jackpot, as for admins.
+func toJackpot(jackpot *events.NodeCreatedJackpot) *nodes.Jackpot {
+	if jackpot == nil {
+		return nil
+	}
+	return &nodes.Jackpot{
+		SeedCents:       jackpot.SeedCents,
+		MinCents:        jackpot.MinCents,
+		MaxCents:        jackpot.MaxCents,
+		ContributionBps: jackpot.ContributionBps,
+	}
 }
