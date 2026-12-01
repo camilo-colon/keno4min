@@ -36,6 +36,7 @@ func (h NodeCreatedSubscriber) On(ctx context.Context, domainEvent common.Domain
 		Currency:     event.Currency,
 		BalanceCents: event.BalanceCents,
 		Active:       event.Active,
+		Jackpot:      event.Jackpot.ToDomain(),
 	})
 }
 

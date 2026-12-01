@@ -567,10 +567,12 @@ Cada club mantiene un jackpot independiente, aunque todos los clubs compartan el
 
 Backoffice proporciona para cada club:
 
-- porcentaje de contribución;
-- monto semilla;
-- objetivo mínimo;
-- objetivo máximo.
+- contribución, en puntos básicos (`contributionBps`, entero de 1 a 10000; 1 % = 100);
+- monto semilla (`seedCents`), en centavos de la moneda del club;
+- objetivo mínimo (`minCents`), en centavos;
+- objetivo máximo (`maxCents`), en centavos.
+
+Los montos cumplen `0 <= semilla < mínimo < máximo`. Core valida estas reglas al crear el club y las envía a keno4min en `cronos.core.node.created`, dentro de `jackpot`. keno4min las guarda al crear el nodo y no las actualiza al reprocesar el evento (ver [Patrones de acceso de nodos](data-model/node-access-patterns.md)).
 
 Al inicializar el jackpot y después de cada premio, se elige un nuevo objetivo secreto y aleatorio dentro del intervalo inclusivo configurado. El objetivo no se expone a cajeros ni jugadores.
 
@@ -580,11 +582,11 @@ Después de liquidar el resultado normal de un club para un sorteo:
 
 ```text
 ganancia_casa_centavos = max(total_apostado_centavos - premios_normales_centavos, 0)
-aporte_jackpot_centavos = floor(ganancia_casa_centavos × porcentaje_configurado)
+aporte_jackpot_centavos = floor(ganancia_casa_centavos × contributionBps / 10000)
 jackpot_acumulado       = jackpot_anterior + aporte_jackpot_centavos
 ```
 
-El porcentaje debe representarse mediante un entero escalado y aplicarse con aritmética entera. Si la ganancia de la casa es cero o negativa, el aporte de ese club y sorteo es cero.
+La contribución se representa en puntos básicos y se aplica con aritmética entera, sin decimales. Si la ganancia de la casa es cero o negativa, el aporte de ese club y sorteo es cero.
 
 ### 12.3 Activación y ganador
 
@@ -726,7 +728,6 @@ creación están indicadas en la sección 7.3.3 y no se consideran implementadas
 - Definir el vencimiento de los premios y el tratamiento de premios no reclamados.
 - Definir qué ocurre con solicitudes que llegan durante el cierre: rechazo definitivo o reasignación explícita al siguiente sorteo.
 - Definir el protocolo de compensación cuando backoffice no está disponible.
-- Definir la precisión escalada del porcentaje de contribución al jackpot.
 - Definir zona horaria, anclaje exacto y tolerancia operativa del schedule.
 - Definir la política de concurrencia si `update_tickets` continúa cuando
   EventBridge Scheduler inicia el siguiente intervalo, así como el tratamiento

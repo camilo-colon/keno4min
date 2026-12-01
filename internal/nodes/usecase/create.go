@@ -30,6 +30,7 @@ type CreateParams struct {
 	Currency     string
 	BalanceCents int
 	Active       bool
+	Jackpot      *nodes.Jackpot
 }
 
 func (c *Create) Execute(ctx context.Context, params CreateParams) error {
@@ -49,6 +50,6 @@ func (c *Create) Execute(ctx context.Context, params CreateParams) error {
 			return fmt.Errorf("%w: %s", ErrParentNotFound, *params.ParentId)
 		}
 	}
-	node := nodes.New(params.ID, params.ParentId, params.Type, params.Name, params.Address, params.TimeZone, params.Currency, params.BalanceCents, params.Active)
+	node := nodes.New(params.ID, params.ParentId, params.Type, params.Name, params.Address, params.TimeZone, params.Currency, params.BalanceCents, params.Active, params.Jackpot)
 	return c.repository.Save(ctx, node)
 }
