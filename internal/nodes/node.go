@@ -9,13 +9,11 @@ const (
 	Club  NodeType = "Club"
 )
 
-// Jackpot is the per-node jackpot configuration. Amounts are in cents of the
-// node currency; ContributionBps is in basis points (1% = 100).
 type Jackpot struct {
 	SeedCents       int64
 	MinCents        int64
 	MaxCents        int64
-	ContributionBps int64
+	ContributionBps int64 //ContributionBps is in basis points (1% = 100)
 }
 
 type Node struct {

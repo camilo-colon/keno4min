@@ -49,7 +49,6 @@ func (n NodeCreatedSubscriber) Name() string {
 	return "cronos.keno4min.node.create_on_node_created"
 }
 
-// toJackpot returns nil when the event carries no jackpot, as for admins.
 func toJackpot(jackpot *events.NodeCreatedJackpot) *nodes.Jackpot {
 	if jackpot == nil {
 		return nil
