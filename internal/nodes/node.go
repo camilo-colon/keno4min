@@ -5,8 +5,8 @@ import "uuid"
 type NodeType string
 
 const (
-	Admin   NodeType = "Admin"
-	Cashier NodeType = "Cashier"
+	Admin NodeType = "Admin"
+	Club  NodeType = "Club"
 )
 
 type Node struct {

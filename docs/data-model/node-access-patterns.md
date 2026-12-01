@@ -13,7 +13,7 @@ configurada por `DYNAMODB_TABLE`. Cada nodo ocupa un único ítem.
 | `GSI1SK` | String | `NODE#<id>`; ausente en nodos sin padre |
 | `id` | String | UUID del nodo (`detail.nodeId`) |
 | `parentId` | String | UUID del padre; ausente cuando `ParentId` es `nil` |
-| `type` | String | Tipo de nodo (`Admin` o `Cashier`) |
+| `type` | String | Tipo de nodo (`Admin` o `Club`) |
 | `name`, `address`, `timeZone`, `currency` | String | Valores recibidos del nodo |
 | `balanceCents` | Number | Saldo entero en centavos recibido al crear el nodo |
 | `active` | Boolean | Estado recibido al crear el nodo |
