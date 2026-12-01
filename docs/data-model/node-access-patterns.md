@@ -13,10 +13,18 @@ configurada por `DYNAMODB_TABLE`. Cada nodo ocupa un único ítem.
 | `GSI1SK` | String | `NODE#<id>`; ausente en nodos sin padre |
 | `id` | String | UUID del nodo (`detail.nodeId`) |
 | `parentId` | String | UUID del padre; ausente cuando `ParentId` es `nil` |
-| `type` | String | Tipo de nodo (`Admin` o `Cashier`) |
+| `type` | String | Tipo de nodo (`Admin` o `Club`) |
 | `name`, `address`, `timeZone`, `currency` | String | Valores recibidos del nodo |
 | `balanceCents` | Number | Saldo entero en centavos recibido al crear el nodo |
 | `active` | Boolean | Estado recibido al crear el nodo |
+| `jackpot` | Map | Configuración del jackpot del nodo; ausente si el nodo no la tiene |
+
+El mapa `jackpot` contiene cuatro atributos Number: `seedCents`, `minCents` y
+`maxCents` (enteros en centavos de la moneda del nodo) y `contributionBps`
+(puntos básicos, de 1 a 10000; 1 % = 100). Llega en `detail.jackpot` de
+`cronos.core.node.created`; si el evento trae `null` o no incluye la clave
+(por ejemplo, en un Admin), el atributo se omite. Es solo configuración: el
+acumulado y el objetivo secreto no se guardan aquí.
 
 Los UUID se guardan como texto con guiones. El saldo cero y `active=false`
 se almacenan explícitamente. Al guardar nodos con padre se incluyen las claves
@@ -41,6 +49,23 @@ existe, devuelve éxito y conserva todos sus atributos, incluso si el evento
 recibido contiene valores diferentes. Esto permite reentregar una creación sin
 sobrescribir cambios posteriores. La identidad usada es la del nodo, no la del
 evento. `Save` no sirve para actualizar nodos ni sincronizar sus cambios.
+
+Como consecuencia, el atributo `jackpot` se escribe una sola vez, al crear el
+ítem. Reprocesar un evento `node.created` no lo agrega ni lo modifica en un nodo
+que ya existe. Para configurar un club existente, o corregir su jackpot, hay
+que actualizar el ítem de forma manual, con los mismos valores que core:
+
+```bash
+aws dynamodb update-item --table-name <DYNAMODB_TABLE> \
+  --key '{"PK":{"S":"NODE#<id>"},"SK":{"S":"META"}}' \
+  --condition-expression 'attribute_exists(PK)' \
+  --update-expression 'SET jackpot = :j' \
+  --expression-attribute-values '{":j":{"M":{"seedCents":{"N":"10000000"},"minCents":{"N":"50000000"},"maxCents":{"N":"100000000"},"contributionBps":{"N":"100"}}}}'
+```
+
+Esta operación requiere `dynamodb:UpdateItem` y no pasa por la aplicación.
+Despliega keno4min antes que core: un club creado con core nuevo y keno4min
+anterior perdería su jackpot, y reenviar el evento no lo repara.
 
 Los demás errores se propagan al consumidor, que no elimina el mensaje de SQS.
 El rol del worker necesita `dynamodb:PutItem` sobre la tabla.
