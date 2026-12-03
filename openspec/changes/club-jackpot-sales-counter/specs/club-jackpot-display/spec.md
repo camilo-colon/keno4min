@@ -7,7 +7,7 @@ Muestra al cajero el acumulado vigente del jackpot de su club a través del runt
 ## ADDED Requirements
 
 ### Requirement: jp1 es el acumulado del club autenticado
-`GET /keno4min/draws/runtime` SHALL devolver en `jp1`, en centavos, el `accumulatedCents` del item `NODE#<club>` / `SK = JACKPOT` del club de la identidad autenticada. Si el item no existe, `jp1` MUST ser `0`. Referencia: `internal/draws/usecase/get_runtime.go:65`.
+`GET /keno4min/draws/runtime` SHALL devolver en `jp1`, en centavos, el `accumulatedCents` del item `PK = NODE#<club>` / `SK = JACKPOT` del club de la identidad autenticada. Mientras ese item no exista, `jp1` MUST ser el `seedCents` de `jackpotConfig` en `PK = NODE#<club>` / `SK = META`, o `0` si el club no tiene configuración. Mostrar la semilla MUST NOT crear el item. Referencia: `internal/draws/usecase/get_runtime.go:65`.
 
 #### Scenario: Club con acumulado
 - **WHEN** un cajero cuyo club tiene `accumulatedCents = 10250000` consulta el runtime
@@ -17,12 +17,17 @@ Muestra al cajero el acumulado vigente del jackpot de su club a través del runt
 - **WHEN** cajeros de dos clubes con acumulados distintos consultan el runtime
 - **THEN** cada uno recibe el acumulado de su propio club
 
-#### Scenario: Club sin item de jackpot
-- **WHEN** un cajero de un club que todavía no tiene item `JACKPOT` consulta el runtime
+#### Scenario: Club con configuración y sin item de jackpot
+- **WHEN** un cajero de un club con `seedCents = 1000000`, que todavía no tiene item `JACKPOT`, consulta el runtime
+- **THEN** la respuesta es exitosa con `jp1 = 1000000`
+- **AND** el item `JACKPOT` sigue sin existir
+
+#### Scenario: Club sin configuración ni item de jackpot
+- **WHEN** un cajero de un club sin `jackpotConfig` y sin item `JACKPOT` consulta el runtime
 - **THEN** la respuesta es exitosa con `jp1 = 0`
 
 #### Scenario: Fallo al leer el acumulado
-- **WHEN** la lectura del item `JACKPOT` falla
+- **WHEN** falla la lectura del item `JACKPOT`, o la de la configuración cuando se necesita
 - **THEN** la consulta responde con error interno y no inventa un valor
 
 ### Requirement: El contrato del cajero se conserva

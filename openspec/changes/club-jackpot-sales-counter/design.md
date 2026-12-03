@@ -15,6 +15,7 @@ Estado actual relevante:
 - `adminOf` (`internal/tickets/usecase/create.go:78-90`) ya lee el nodo completo y descarta todo menos `ParentId`.
 - `Pay` (`internal/tickets/ticket.go:119-136`) exige `StatusWinning` y `PrizeCents > 0`.
 - `jp1` está fijo en `10000_00` (`internal/draws/usecase/get_runtime.go:65`).
+- `Repository.Update` (`internal/tickets/adapters/dynamodb/repository.go:128`) reescribe el item completo del tiquete con un `Put` condicionado solo a `attribute_exists(PK)`. Lo usan el pago y la anulación.
 
 ## Goals / Non-Goals
 
@@ -23,14 +24,17 @@ Estado actual relevante:
 - Publicar en la tabla los datos que draw-engine necesita: ventas por club y sorteo, tasa de contribución y club de cada registro de apuestas.
 - Hacer pagable un tiquete con jackpot sin cambiar la máquina de estados.
 - Mostrar el acumulado real del club.
+- Informar al cajero cuánto es premio y cuánto jackpot.
 
 **Non-Goals:**
 
 - Calcular el aporte, incrementar el acumulado, sortear, resetear o elegir el objetivo. Todo es de draw-engine.
 - Crear un paquete `internal/jackpots`.
 - Agregar mensajería entre los dos repos.
+- Proteger las reescrituras del tiquete frente a cambios posteriores a su lectura (bloqueo optimista) y corregir la compensación de saldo en cobro y anulación. Van juntos en otro requerimiento.
+- Migrar `Update` de un `Put` del item completo a un `UpdateItem` parcial (seguimiento aparte).
 - Migrar datos. Los 2 clubes de dev se corrigen a mano.
-- Cambiar la forma del evento `TicketPaid` o de las respuestas HTTP de tiquetes (ver Open Questions).
+- Cambiar `cronos_core`, `keno4min-draw-engine` o el cajero.
 
 ## Modelo de datos
 
@@ -44,6 +48,7 @@ PK = SALES#TIR#<tir>                            (nuevo)
 +-- SK = NODE#<club>
       soldCents        ADD en venta / ADD negativo en anulación
       contributionBps  SET
+      ttl              SET, 24h, en venta y anulación
       ESCRIBE: keno4min   LEE y BORRA: draw-engine
 
 PK = NODE#<club>
@@ -66,7 +71,7 @@ No hay lectura de compatibilidad del atributo viejo: solo hay 2 clubes de dev af
 
 `PK = NODE#<club>` / `SK = JACKPOT`, nunca dentro de `META`. La razón es dura: `internal/nodes/adapters/dynamodb/repository.go:60-76` implementa `Save` como un `PutItem` con `ConditionExpression: attribute_not_exists(PK)` que además se come el `ConditionalCheckFailedException` y devuelve `nil`. Es decir, el item del nodo nunca se actualiza; y si algún día se actualizara (un `PutItem` reemplaza el item completo), una replicación desde `cronos_core` podría borrar el acumulado. Separar los items hace imposible ese borrado.
 
-Quedan en la misma partición para que **un solo `Query`** pueda traer configuración y estado juntos. El runtime de este repo solo necesita el estado, así que le basta un `GetItem` sobre `SK = JACKPOT`.
+Quedan en la misma partición para que **un solo `Query`** pueda traer configuración y estado juntos. El runtime de este repo lee el estado con un `GetItem` sobre `SK = JACKPOT` y solo si no existe lee la configuración (decisión 8).
 
 *Alternativas descartadas:* atributos dentro de `META` (por lo anterior, además de mezclar dos escritores en un item) y una partición propia (obliga a dos lecturas a quien necesite ambos).
 
@@ -90,7 +95,7 @@ Va dentro de la transacción para que el contador no pueda divergir de los tique
 
 La venta escribe el contador **siempre**, también para un nodo sin `jackpotConfig`, con `contributionBps = 0`. Como la anulación no lee el nodo, no puede saber si la venta se contó; omitir el contador en la venta dejaría anulaciones que restan lo que nunca se sumó. draw-engine debe tolerar `contributionBps = 0` y clubes sin configuración.
 
-El item no lleva `ttl`: su ciclo de vida termina cuando draw-engine lo consume y lo borra.
+Su ciclo de vida normal termina cuando draw-engine lo consume y lo borra. Además lleva un `ttl` de 24 horas (creación del tiquete + 24 h) como red de seguridad: entre el despliegue de este repo y el de draw-engine nadie borra contadores, y un club que cruza el objetivo pero no vuelve a vender dejaría el suyo huérfano para siempre. Lo fijan **las dos** escrituras, porque una anulación puede crear el item. La expresión debe usar el alias `#ttl`.
 
 ### 5. La base del aporte es lo vendido no anulado (se desvía del PRD §12.2)
 
@@ -117,7 +122,7 @@ El aporte se calcula **después** del cierre de apuestas, nunca durante. Así un
 Dos consecuencias necesarias para que "pagable" signifique algo:
 
 - El crédito (`internal/tickets/usecase/pay.go:62-70`, `paymentCredit`) pasa a `PrizeCents + JackpotCents`. Con solo cambiar el guard, un ganador de solo jackpot quedaría `paid` con un crédito de 0. `paymentReversal` se deriva de él y queda consistente.
-- `ticketItem`, `toItem` y `fromItem` (`internal/tickets/adapters/dynamodb/item.go`) deben llevar `jackpotCents`. `Update` reescribe el item **completo** con un `Put`; si el campo no hace el viaje de ida y vuelta, pagar un tiquete borra lo que escribió draw-engine.
+- `ticketItem`, `toItem` y `fromItem` (`internal/tickets/adapters/dynamodb/item.go`) deben llevar `jackpotCents`. `Update` reescribe el item **completo** con un `Put`; si el campo no hace el viaje de ida y vuelta, pagar un tiquete borra lo que escribió draw-engine. Esto conserva solo lo que se leyó; una asignación posterior a la lectura sigue expuesta (Risks).
 
 ### 8. `jp1` se lee a través del módulo `nodes`
 
@@ -125,31 +130,66 @@ El adaptador DynamoDB de `nodes` ya es el dueño del formato de la partición `N
 
 `GetRuntime.Execute` hoy no recibe club: el handler pasará el `NodeID` de `auth.FromContext` (el grupo `/keno4min` ya está detrás del middleware de auth). `Jp1` pasa a `int64`; el JSON no cambia. El nombre `jp1` es del cajero legado y hoy hay un solo jackpot por club.
 
-Si el item no existe, `jp1 = 0`: este repo no inicializa ni deduce el acumulado a partir de la semilla. Un error de lectura se propaga como el resto de lecturas del runtime.
+**Decidido:** mientras el item no exista, `jp1` es el `seedCents` de `jackpotConfig` (leído con el `FindById` que ya existe), y `0` si no hay nodo o configuración. draw-engine crea el item en la primera ronda con ventas del club, partiendo de esa semilla más el aporte (D3 de su change `settle-club-jackpots`), así que el cajero no ve un salto desde 0. keno4min solo muestra la semilla: no crea el item ni elige el objetivo. La lectura de la configuración ocurre únicamente en ese caso. Un error en cualquiera de las dos lecturas se propaga como el resto de lecturas del runtime.
+
+*Alternativa descartada:* crear el item `JACKPOT` al crear el nodo. Agrega un segundo escritor y obliga a keno4min a sortear el objetivo secreto. Crearlo sin objetivo tampoco sirve: el plan de draw-engine no contempla un registro así.
+
+### 9. `TicketPaid` separa premio y jackpot
+
+El evento lleva `PrizeCents` (premio normal) y `JackpotCents` en campos separados, nunca la suma. Ahora cuesta un campo; una vez que el evento fluya sería imposible desambiguar cuánto de un pago fue premio y cuánto jackpot, que es lo que la contabilidad necesitará. El comentario actual del tipo ("PrizeCents is the amount credited to the node") deja de ser cierto: lo acreditado es la suma.
+
+`cronos_core` **sí consume** los eventos de tiquete de keno4min, con patrones comodín: `cronos.*.ticket.created`, `.cancelled`, `.paid` y `.settled` (`src/Domain/Tickets/Events/`). Agregar el campo no rompe esa lectura: deserializa con Newtonsoft, que por defecto ignora miembros desconocidos, y `PayTicketOnTicketPaid` no usa `PrizeCents`. Lo que hoy falla es un ganador de solo jackpot: queda `Lost` en core, porque `ticket.settled` salió con `lost` y premio 0. Al pagarlo, `Ticket.Pay` de core exige `Winning` y devuelve `NotPayable`; el suscriptor lanza y el mensaje reintenta hasta su cola de errores. `Ticket.Settle` solo admite `Pending`, así que reenviar la liquidación tampoco lo corrige.
+
+**Decidido:** `cronos_core` consume `cronos.keno4min.jackpot.awarded`, que draw-engine emite al adjudicar. Lo resuelve su change `consume-jackpot-awarded` (redactado, sin implementar): guarda el jackpot separado del premio, deriva el estado de los hechos recibidos en liquidación, adjudicación y pago, sin depender del orden, y `Ticket.Pay` deja de exigir `Winning` (solo rechaza un tiquete anulado). keno4min no consume ese evento.
+
+### 10. Las respuestas HTTP separan premio y jackpot
+
+El cajero necesita saber cuánto efectivo entregar. Se agrega `jackpotCents` (0 si no hay) a las respuestas de detalle y cupón (comparten `getTicketResponse`), listado, consulta múltiple y pago. El pago masivo lo agrega por tiquete y suma `totalJackpotCents`. `prizeCents` y `totalPrizeCents` conservan su significado, así que un cajero sin actualizar no ve un valor cambiado, aunque tampoco ve el jackpot.
+
+*Alternativa descartada:* sumar el jackpot en `prizeCents`. Cambia el significado de un campo existente y borra la separación.
 
 ## Risks / Trade-offs
 
-Aceptados:
+Abiertos hasta el otro requerimiento (bloqueo optimista y compensación):
 
-- [Deploy con un TIR en vuelo deja SKs mezclados] → draw-video sigue leyendo ambos formatos, pero el sorteo del jackpot de esa ronda no puede atribuir a un club los registros viejos. Además, anular tras el deploy un tiquete vendido antes borra una clave que no existe (el registro viejo queda hasta su `ttl`) y resta un total que nunca se sumó, por lo que `soldCents` puede quedar bajo o negativo. Afecta a lo sumo una ronda y el entorno es dev. Se acepta.
+- [Un cobro atrasado borra un jackpot] `Update` reescribe el item completo sin comprobar cambios. Si draw-engine asigna `jackpotCents` entre la lectura y el cobro, el cobro lo borra y el acumulado ya se reinició: el dinero no se puede recuperar. → **No adjudicar** hasta ese requerimiento.
+- [Dos cobros o anulaciones concurrentes responden éxito] Ambas leen el mismo estado, core trata el segundo movimiento como repetición y los dos `Put` pueden aplicarse: dos respuestas correctas y dos eventos. En el cobro, el efectivo (premio y jackpot) se puede entregar dos veces. Ya ocurre hoy con el premio. → El otro requerimiento debe cerrarlo.
+- [Dos anulaciones concurrentes restan dos veces] El `Delete` de `repository.go:142-147` no tiene `ConditionExpression`; si las dos transacciones se aplican, `soldCents` resta el total dos veces. El crédito no se duplica, porque la segunda repite la misma clave. → Se acepta hasta ese requerimiento; draw-engine usa `max(soldCents, 0)`, que evita una base negativa pero no recupera lo restado de más: mientras tanto `soldCents` puede quedar por debajo de lo vendido no anulado.
+- [Anulación atrasada pisa la liquidación] Una anulación que leyó `pending` y escribe después de `update-tickets` sobrescribe el resultado. Ya ocurre hoy; con adjudicación activa borraría además `jackpotCents`.
+- [La compensación usa claves de idempotencia fijas por tiquete] El pago (`internal/tickets/usecase/pay.go:51-57`) y la anulación (`internal/tickets/usecase/cancel.go:60-67`) mueven saldo en core **antes** de `Update` y revierten si falla. `cronos_core` deduplica por origen y clave (`ApplyExternalBalanceMovementCommandHandler`): una repetición idéntica devuelve el movimiento anterior sin mover saldo. Por tanto: (a) si de dos operaciones concurrentes sobre el mismo tiquete una falla al guardar, su reversa anula el crédito de la otra; (b) un fallo de `Update` seguido de reintento deja el tiquete cerrado sin crédito; (c) si entre el fallo y el reintento cambia el monto (se asigna un jackpot), la misma clave con otro monto da `IdempotencyKeyReused` y el tiquete queda impagable. (a) y (b) ya ocurren hoy; el otro requerimiento debe cubrir los tres.
+- [Pago masivo sobre un índice eventual] `PayAll` paga lo que devuelve `ListByNode` sobre `GSI2` (`internal/tickets/usecase/pay_all.go:92`) sin releer. `GSI2` proyecta `ALL` (`c229aeb:docs/data-model/ticket-access-patterns.md`) y es eventualmente consistente: un listado atrasado se escribe encima del item actual, puede borrar un `jackpotCents` asignado antes de la consulta pero aún no propagado, o después de ella, y puede informar como pagado ahora un tiquete que ya lo estaba.
 
-Detectados en el código. El diseño acordado no los cubre; Q2 y Q3 se deciden antes de implementar su parte (tareas 3.1 y 4.1):
+Aceptados y condiciones conocidas:
 
-- [Dos anulaciones concurrentes del mismo tiquete restan dos veces] El `Delete` de `repository.go:143-146` **no tiene `ConditionExpression`** (solo se agrega condicionalmente, línea 142) y el `Put` del tiquete solo exige `attribute_exists(PK)`. Hoy es casi inocuo; con un `ADD` negativo deja de ser idempotente. → Ver Open Questions, Q2.
-- [Pago concurrente con la asignación del jackpot] Entre `GetByID` y el `Put` completo del pago, un `SET jackpotCents` de draw-engine se pierde. Y si un tiquete con premio normal se paga antes de que draw-engine le asigne el jackpot, volver a ponerlo `winning` lo hace pagable otra vez con la misma clave de idempotencia `ticket:<id>:pay-credit`, con lo que core puede no acreditar el jackpot. → Ver Open Questions, Q3.
-- [Escritura posterior al cierre] Venta y anulación comprueban la ventana del sorteo y **después** llaman a core antes de escribir; la transacción no vuelve a comprobarla. Un `ADD` posterior a que draw-engine borre el item `SALES` lo recrea huérfano (sin `ttl`), incluso negativo. → Mitigación posible: draw-engine deja un margen tras el cierre; la ventana ya existe hoy para `BETS#<tir>`.
-- [Item caliente] Todas las ventas y anulaciones de un club en un sorteo escriben el mismo item dentro de transacciones. DynamoDB cancela con `TransactionCanceledException` una transacción que choca con otra en curso sobre el mismo item. En la venta se traduce en reembolso y error al cajero. En la anulación se ejecuta la reversa del crédito, y como las claves de idempotencia de anulación son fijas por tiquete, un reintento podría no volver a acreditar si core deduplica por clave. → Con pocos cajeros por club la probabilidad es baja; medir y, si aparece, reintentar la transacción antes de compensar.
-- [`soldCents` negativo o `contributionBps = 0`] → draw-engine debe tratar la base como `max(soldCents, 0)` y aceptar tasa cero.
+- [Deploy con un TIR en vuelo deja SKs mezclados] → draw-video sigue leyendo ambos formatos, pero el sorteo del jackpot de esa ronda no puede atribuir a un club los registros viejos, y anular tras el deploy un tiquete vendido antes borra una clave que no existe (el registro viejo queda hasta su `ttl`). Afecta a lo sumo una ronda y el entorno es dev. Se acepta.
+- [`soldCents` negativo] Un tiquete vendido antes de que existiera el contador y anulado después aplica su `ADD` negativo sin el positivo. Es una condición conocida, no un bug: draw-engine usa `max(soldCents, 0)` como base. Un contador creado así no tiene `contributionBps`.
+- [`contributionBps = 0` en clubes sin configuración] → draw-engine debe aceptar tasa cero.
+
+Detectados en el código:
+
+- [Ganador normal cobrado antes de la adjudicación] draw-engine solo adjudica a tiquetes `lost` o `winning` y corre después de `update-tickets` (su change `settle-club-jackpots`, D2 y D6). Quien cobre entre ambos pasos queda fuera del sorteo del jackpot. → Aceptado allá (su R5).
+- [Escritura posterior al cierre] Venta y anulación comprueban la ventana del sorteo y **después** llaman a core antes de escribir; la transacción no vuelve a comprobarla. Un `ADD` posterior a que draw-engine borre el item `SALES` lo recrea huérfano, incluso negativo, hasta que caduque su `ttl`. → Mitigación posible: draw-engine deja un margen tras el cierre; la ventana ya existe hoy para `BETS#<tir>`.
+- [Item caliente] Todas las ventas y anulaciones de un club en un sorteo escriben el mismo item dentro de transacciones. DynamoDB cancela con `TransactionCanceledException` una transacción que choca con otra en curso sobre el mismo item. En la venta se traduce en reembolso y error al cajero; en la anulación ejecuta la reversa descrita arriba, y el reintento cae en el caso (b). Este change aumenta la probabilidad de ese fallo **desde su primer despliegue**, con o sin jackpots. → Con pocos cajeros por club es baja, pero llevarlo a producción antes del otro requerimiento está sin decidir (Open Questions).
 
 ## Migration Plan
 
+**keno4min se despliega primero.** draw-engine no puede leer el contador ni el nuevo SK de `BETS#<tir>` hasta que este repo los escriba.
+
 1. El dueño del producto corrige a mano los 2 clubes de dev: atributo `jackpot` → `jackpotConfig` con `contributionBps = 10`. `Save` de nodos solo crea, así que reprocesar el evento no los corrige.
 2. `cronos_core` envía `contributionBps = 10` para los clubes nuevos.
-3. Desplegar keno4min y draw-engine, idealmente con las ventas detenidas para evitar la ronda mezclada. Si keno4min sale antes, los items `SALES` se acumulan sin consumidor (no tienen `ttl`) y `jp1` es 0 hasta que exista `JACKPOT`.
-4. Rollback: revertir el despliegue. El código anterior ignora los items nuevos, pero lee el atributo `jackpot` y reescribe los tiquetes sin `jackpotCents`: no revertir mientras haya jackpots asignados sin pagar.
+3. Desplegar keno4min, idealmente con las ventas detenidas para evitar la ronda mezclada. Hasta que llegue draw-engine nadie borra los contadores (caducan por `ttl`) y el cajero ve en `jp1` la semilla de su club (`0` si no tiene configuración) en lugar del valor fijo actual.
+4. draw-engine va después y **sin adjudicar jackpots** mientras no se cumpla la condición de abajo. Su change vigente exige además el bloqueo optimista para desplegar el motor (su R1) y lo da por incluido aquí: hay que revisarlo allá, incluido cómo se mantiene apagada la adjudicación.
+
+**Condición para adjudicar** (las tres, desplegadas):
+
+- El otro requerimiento: bloqueo optimista y compensación de saldo, con draw-engine participando en el bloqueo.
+- `cronos_core` con su change `consume-jackpot-awarded`.
+- El cajero mostrando y entregando `jackpotCents`.
+
+Rollback: revertir draw-engine antes que keno4min. El keno4min anterior ignora los items nuevos, pero lee el atributo `jackpot` y reescribe los tiquetes sin `jackpotCents`: no revertirlo mientras haya jackpots asignados sin pagar.
 
 ## Open Questions
 
-- **Q1 — `TicketPaid` y respuestas HTTP (pendiente de producto y `cronos_core`; registrada, no resuelta).** El evento (`internal/tickets/events/ticket_paid.go`) hoy lleva `PrizeCents`, documentado como "el monto acreditado al nodo", y `ticket.go:146` lo llena con el premio normal. Con jackpot, el crédito es mayor: un ganador de solo jackpot emitiría `prizeCents = 0`. Si `cronos_core` necesita distinguirlos para contabilidad, deben ir dos campos separados. La misma decisión afecta a `prizeCents` en el pago, `totalPrizeCents` del pago masivo y las consultas de tiquetes, que hoy no muestran el jackpot: el cajero necesita saber cuánto efectivo entregar. Este change no altera esos contratos; conviene decidirlo antes de habilitar pagos con jackpot.
-- **Q2 — Idempotencia de la anulación.** ¿Se condiciona la transacción (por ejemplo, `attribute_exists(PK)` en el `Delete`, o que el estado almacenado siga siendo `pending`) para que el contador reste una sola vez? Decidir antes de implementar la resta.
-- **Q3 — Orden entre pago y `SettleJackpots`.** Requiere acuerdo con draw-engine: qué hace con un tiquete ya `paid`, y si keno4min debe condicionar el `Put` del pago a que el estado y el `jackpotCents` leídos no hayan cambiado. También el orden respecto de la liquidación normal: draw-engine liquida cada tiquete con la condición `#status = :pending` (`functions/update-tickets/internal/ticket/adapters/dynamodb/repository.go:70`), así que si `SettleJackpots` pusiera `winning` antes, la liquidación normal de ese ganador sería rechazada.
+- **¿Este change puede ir a producción antes del otro requerimiento?** El contador puede provocar conflictos de transacción que, al anular, dejan al club sin la devolución (Risks, item caliente). Opciones: esperar al otro requerimiento; o aceptar el riesgo. No bloquea implementar ni probar en dev.
+
+El bloqueo optimista y la compensación de saldo quedan aplazados al otro requerimiento.

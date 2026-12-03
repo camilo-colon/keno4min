@@ -34,7 +34,7 @@ El `contributionBps` del contador SHALL ser el de la configuración del club que
 - **THEN** la venta se completa y el contador suma el total con `contributionBps = 0`
 
 ### Requirement: La anulación resta del contador
-La anulación de un tiquete SHALL sumar el total negativo del tiquete a `soldCents` del contador de su sorteo y su club, en la misma transacción que la anulación. MUST NOT descontar nada del acumulado del jackpot. Referencia: `internal/tickets/adapters/dynamodb/repository.go:128-160`.
+La anulación de un tiquete SHALL sumar el total negativo del tiquete a `soldCents` del contador de su sorteo y su club, en la misma transacción que la anulación. MUST NOT descontar nada del acumulado del jackpot. Un `soldCents` negativo es una condición conocida, no un error. Evitar que dos anulaciones concurrentes resten dos veces no es parte de este requisito. Referencia: `internal/tickets/adapters/dynamodb/repository.go:128-160`.
 
 #### Scenario: Anulación de un tiquete
 - **WHEN** se anula un tiquete de 300 centavos de un club cuyo `soldCents` es 800
@@ -43,6 +43,21 @@ La anulación de un tiquete SHALL sumar el total negativo del tiquete a `soldCen
 #### Scenario: Pago de un tiquete
 - **WHEN** se paga un tiquete ganador
 - **THEN** ningún contador de ventas cambia
+
+#### Scenario: Anulación sin suma previa
+- **WHEN** se anula un tiquete de 300 centavos vendido antes de que existiera el contador, y el contador de su sorteo y club no existe
+- **THEN** la anulación se completa y `soldCents` queda en -300
+
+### Requirement: El contador caduca a las 24 horas
+Toda escritura del contador, en venta y en anulación, SHALL fijar `ttl` en la creación del tiquete más 24 horas, como red de seguridad para contadores que nadie borre.
+
+#### Scenario: Venta
+- **WHEN** se vende un tiquete
+- **THEN** el contador queda con `ttl` 24 horas después de la creación del tiquete
+
+#### Scenario: Contador creado por una anulación
+- **WHEN** una anulación escribe un contador que no existía
+- **THEN** el item creado también tiene `ttl`
 
 ### Requirement: El contador es la única base de aporte que publica keno4min
 La base del aporte SHALL ser lo vendido no anulado, sin descontar premios. keno4min MUST NOT calcular el aporte, incrementar el acumulado ni borrar el contador: eso corresponde a draw-engine después del cierre de apuestas.
