@@ -18,9 +18,9 @@ Las rutas y líneas se refieren al código anterior a este change.
 8. El evento `cronos.keno4min.ticket.paid` (`internal/tickets/events/ticket_paid.go`) pasa a llevar `prizeCents` y `jackpotCents` como campos **separados**, no la suma: una vez que el evento empiece a fluir sería imposible desambiguar cuánto de un pago fue premio y cuánto jackpot.
 9. Las respuestas HTTP de detalle, cupón, listado, consulta múltiple y pago de tiquetes llevan `jackpotCents` como campo aparte; el pago masivo lo lleva por tiquete y agrega `totalJackpotCents`. `prizeCents` y `totalPrizeCents` siguen siendo solo el premio normal.
 
-**Aplazado a otro requerimiento:** proteger las reescrituras del tiquete frente a cambios posteriores a su lectura (bloqueo optimista) y corregir la compensación de saldo en cobro y anulación. Los riesgos que quedan abiertos mientras tanto están en `design.md`.
+**Aplazado a otros dos changes de keno4min:** proteger las reescrituras del tiquete frente a cambios posteriores a su lectura (bloqueo optimista, `ticket-write-concurrency`) y corregir la compensación de saldo en cobro y anulación (`ticket-balance-compensation`). Los riesgos que quedan abiertos mientras tanto están en `design.md`.
 
-**Condición para adjudicar jackpots:** este change se puede implementar y probar en dev solo (producción: `design.md`, Open Questions), pero draw-engine **no debe adjudicar** hasta que estén desplegados ese requerimiento, el cambio en `cronos_core` y el cambio en el cajero (`design.md`, Migration Plan).
+**Condición para adjudicar jackpots:** este change se puede implementar y probar en dev solo (producción: `design.md`, Open Questions), pero draw-engine **no debe adjudicar** hasta que estén desplegados `ticket-write-concurrency` (el bloqueo; la compensación no es condición), el cambio en `cronos_core` y el cambio en el cajero (`design.md`, Migration Plan).
 
 **Orden de despliegue:** keno4min va primero (`design.md`, Migration Plan).
 
@@ -47,7 +47,7 @@ Ninguna: `openspec/specs/` todavía no tiene capacidades.
 - **Código:** `internal/nodes` (dominio, adaptador DynamoDB, puerto, caso de uso de creación, suscriptor), `internal/tickets` (dominio, evento de pago, casos de uso de venta y pago, puerto, adaptadores DynamoDB y HTTP) e `internal/draws` (caso de uso y handler del runtime).
 - **Tabla compartida (`cronos-<env>-keno4min`):** nuevo item `SALES#TIR#<tir>`, nuevo formato de SK en `BETS#<tir>`, atributo renombrado en `NODE#<club>/META`, atributo `jackpotCents` en `TICKET#<id>/META`, y lectura de `NODE#<club>/JACKPOT` (de `jackpotConfig` mientras ese item no exista).
 - **API:** `GET /keno4min/draws/runtime` devuelve en `jp1` un valor por club. Los pagos acreditan también el jackpot y las respuestas de tiquetes y pagos informan `jackpotCents` (el pago masivo, además, `totalJackpotCents`).
-- **keno4min-draw-engine:** debe escribir `NODE#<club>/JACKPOT` y `jackpotCents`, y consumir y borrar `SALES#TIR#<tir>`. Su lector actual de `BETS#<tir>` no necesita cambios. Su change `settle-club-jackpots` supone que el bloqueo optimista sale en este change: hay que revisarlo allá.
+- **keno4min-draw-engine:** debe escribir `NODE#<club>/JACKPOT` y `jackpotCents`, y consumir y borrar `SALES#TIR#<tir>`. Su lector actual de `BETS#<tir>` no necesita cambios. Su change `settle-club-jackpots` supone el bloqueo optimista, que en este repo implementa `ticket-write-concurrency`.
 - **cronos_core:** consume `cronos.*.ticket.paid`; el campo nuevo no rompe su deserialización. Hoy su proyección no admite pagar un ganador de solo jackpot; lo resuelve su change `consume-jackpot-awarded` (redactado, sin implementar).
 - **Cajero:** debe mostrar y entregar `jackpotCents` además del premio (change aparte).
 - **Datos:** los clubes nuevos deben llegar con `contributionBps = 10`. Los 2 clubes de dev con el atributo viejo los corrige a mano el dueño del producto; no hay plan de migración.

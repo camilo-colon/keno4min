@@ -34,7 +34,7 @@ El `contributionBps` del contador SHALL ser el de la configuración del club que
 - **THEN** la venta se completa y el contador suma el total con `contributionBps = 0`
 
 ### Requirement: La anulación resta del contador
-La anulación de un tiquete SHALL sumar el total negativo del tiquete a `soldCents` del contador de su sorteo y su club, en la misma transacción que la anulación. MUST NOT descontar nada del acumulado del jackpot. Un `soldCents` negativo es una condición conocida, no un error. Evitar que dos anulaciones concurrentes resten dos veces no es parte de este requisito. Referencia: `internal/tickets/adapters/dynamodb/repository.go:128-160`.
+La anulación de un tiquete SHALL sumar el total negativo del tiquete a `soldCents` del contador de su sorteo y su club, en la misma transacción que la anulación. MUST NOT descontar nada del acumulado del jackpot. Un `soldCents` negativo es una condición conocida, no un error. Evitar que dos anulaciones concurrentes resten dos veces lo cubre `ticket-write-concurrency`. Referencia: `internal/tickets/adapters/dynamodb/repository.go:128-160`.
 
 #### Scenario: Anulación de un tiquete
 - **WHEN** se anula un tiquete de 300 centavos de un club cuyo `soldCents` es 800

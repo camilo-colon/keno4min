@@ -41,7 +41,7 @@ Al pagar un tiquete, el sistema SHALL acreditar al saldo del club `prizeCents + 
 - **THEN** la reversa debita el mismo monto que se acreditó
 
 ### Requirement: keno4min conserva el jackpot asignado
-Toda reescritura de un tiquete hecha por keno4min SHALL conservar el `jackpotCents` que leyó de `TICKET#<id>` / `META`. Un tiquete sin el atributo MUST tratarse como jackpot cero. keno4min MUST NOT asignar ni calcular `jackpotCents`. Este requisito no cubre una asignación posterior a la lectura, ni una que el listado atrasado del pago masivo todavía no refleje: eso queda para otro requerimiento y, hasta entonces, no se deben adjudicar jackpots.
+Toda reescritura de un tiquete hecha por keno4min SHALL conservar el `jackpotCents` que leyó de `TICKET#<id>` / `META`. Un tiquete sin el atributo MUST tratarse como jackpot cero. keno4min MUST NOT asignar ni calcular `jackpotCents`. Este requisito no cubre una asignación posterior a la lectura, ni una que el listado atrasado del pago masivo todavía no refleje: eso lo cubre `ticket-write-concurrency` y, hasta que esté desplegado, no se deben adjudicar jackpots.
 
 #### Scenario: Pago de un tiquete con jackpot
 - **WHEN** se paga un tiquete con `jackpotCents = 100000`
