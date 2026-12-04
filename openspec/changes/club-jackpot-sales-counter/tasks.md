@@ -44,11 +44,11 @@ Las rutas y líneas se refieren al código anterior a este change. El detalle de
 ## Workflow follow-up
 
 - **Antes de adjudicar jackpots** (las tres, desplegadas; ver Migration Plan de `design.md`):
-  - `ticket-write-concurrency` en keno4min: bloqueo optimista del tiquete, coordinado con draw-engine. La compensación de saldo va en `ticket-balance-compensation` y no es condición.
+  - `ticket-write-concurrency` en keno4min: bloqueo optimista del tiquete, coordinado con draw-engine. La compensación de saldo queda abierta y aceptada, sin change asociado, y no es condición.
   - `cronos_core`: change `consume-jackpot-awarded` (redactado, sin implementar). Consume `cronos.keno4min.jackpot.awarded`, guarda el jackpot separado del premio, deriva el estado en cualquier orden y deja de exigir `Winning` para registrar un pago. Requisito también de la tarea 7.3.
   - Change en el cajero: mostrar y entregar `jackpotCents`.
 - Revisar en draw-engine su change `settle-club-jackpots`, que da por hecho el bloqueo optimista (lo implementa `ticket-write-concurrency`) y debe definir cómo mantiene apagada la adjudicación.
-- Decidir si este change va a producción antes de `ticket-balance-compensation` (`design.md`, Open Questions).
+- Decidido: este change puede ir a producción sin corregir la compensación de saldo; el dueño acepta el riesgo (`design.md`, Open Questions).
 - Change aparte: migrar `Update` de un `Put` del item completo a un `UpdateItem` con `SET` de solo los campos que cada caso de uso cambia.
 - Desplegar keno4min **antes** que draw-engine.
 - Confirmar con `cronos_core` que los clubes nuevos llegan con `contributionBps = 10`.

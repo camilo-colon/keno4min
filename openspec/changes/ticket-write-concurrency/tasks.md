@@ -2,7 +2,7 @@
 
 Las rutas y líneas se refieren al código actual de `develop`. El detalle de cada decisión está en `design.md`.
 
-**Precondición:** este change se implementa sobre `club-jackpot-sales-counter`, con sus tareas 3.3 (`ADD` negativo del contador en la anulación), 4.2 (`jackpotCents` en el item) y 4.3 (crédito `prizeCents + jackpotCents`) ya hechas. Se despliega con aquel. La compensación de saldo no se toca aquí: es `ticket-balance-compensation`.
+**Precondición:** este change se implementa sobre `club-jackpot-sales-counter`, con sus tareas 3.3 (`ADD` negativo del contador en la anulación), 4.2 (`jackpotCents` en el item) y 4.3 (crédito `prizeCents + jackpotCents`) ya hechas. Se despliega con aquel. La compensación de saldo no se toca aquí: queda abierta y aceptada por el dueño, sin change asociado (`design.md`, Risks).
 
 ## 1. Versión en el tiquete
 
@@ -59,7 +59,7 @@ Las rutas y líneas se refieren al código actual de `develop`. El detalle de ca
   - se emite un solo `ticket.paid` o `ticket.cancelled`;
   - `soldCents` restó el total una sola vez.
 
-  Anotar también los movimientos en core por `reference`. Con la compensación aplazada, es **esperable** que el perdedor haya revertido el crédito del ganador (`design.md`, Risks). No es un fallo de este change, y la prueba equivalente de `ticket-balance-compensation` debe cerrarlo.
+  Anotar también los movimientos en core por `reference`. Sin corregir la compensación, es **esperable** que el perdedor haya revertido el crédito del ganador (`design.md`, Risks). No es un fallo de este change: es el residual abierto y aceptado, sin change asociado.
 
 ## Workflow follow-up
 
@@ -68,5 +68,5 @@ Las rutas y líneas se refieren al código actual de `develop`. El detalle de ca
   2. `cronos_core`, con `consume-jackpot-awarded`;
   3. draw-engine, con `settle-club-jackpots`, que enciende la adjudicación.
 
-  `ticket-balance-compensation` va cuando se decida y no condiciona la adjudicación.
+  La compensación de saldo queda abierta y aceptada, sin change asociado, y no condiciona la adjudicación.
 - Archivar el change una vez revisado e implementado.

@@ -17,7 +17,7 @@ Las rutas y líneas se refieren al código actual de `develop`, sin `club-jackpo
 
 **Lo que ya cubre `club-jackpot-sales-counter`, y aquí no se repite:** el mapeo de `jackpotCents` en el item (su tarea 4.2), el monto acreditado (tarea 4.3) y el `ADD` negativo del contador en la anulación (tarea 3.3).
 
-**Aplazado a `ticket-balance-compensation`:** la compensación de saldo del cobro y la anulación (claves de idempotencia fijas y reversa incondicional). Este change no la toca; el residual que queda mientras tanto está descrito sin atenuantes en `design.md`, Risks.
+**Abierto y aceptado, sin change asociado:** la compensación de saldo del cobro y la anulación (claves de idempotencia fijas y reversa incondicional). El dueño asume el riesgo por ahora. Este change no la toca; el residual que deja está descrito sin atenuantes en `design.md`, Risks.
 
 **Condición para adjudicar jackpots:** este change, desplegado junto con `club-jackpot-sales-counter`, basta del lado de keno4min para que la adjudicación pueda estar encendida. No hay interruptor: la condición se cumple con el orden de despliegue (`design.md`, Migration Plan).
 

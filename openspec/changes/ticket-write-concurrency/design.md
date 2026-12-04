@@ -8,7 +8,7 @@ Estado actual relevante:
 
 - `Repository.Update` (`internal/tickets/adapters/dynamodb/repository.go:128-160`) hace un `TransactWriteItems` con un `Put` del item completo condicionado a `attribute_exists(PK)`, más el borrado de `BETS#` en la anulación y los items del outbox. `Save` (`:75-126`) crea el item con `attribute_not_exists(PK)`.
 - `GetByID` y `GetByIDs` leen con `ConsistentRead`. `ListByNode` consulta `GSI2`, que proyecta `ALL` y es eventualmente consistente.
-- `payTicket` (`internal/tickets/usecase/pay.go:47-60`) y `Cancel.Execute` (`internal/tickets/usecase/cancel.go:57-68`) acreditan **antes** de escribir y, si `Update` falla por cualquier motivo, debitan una reversa, con claves de idempotencia fijas por tiquete. `cronos_core` repite una clave idéntica sin mover saldo y rechaza con `409 IdempotencyKeyReused` la misma clave con otro monto. Este change **no** toca esa compensación; la corrige `ticket-balance-compensation`.
+- `payTicket` (`internal/tickets/usecase/pay.go:47-60`) y `Cancel.Execute` (`internal/tickets/usecase/cancel.go:57-68`) acreditan **antes** de escribir y, si `Update` falla por cualquier motivo, debitan una reversa, con claves de idempotencia fijas por tiquete. `cronos_core` repite una clave idéntica sin mover saldo y rechaza con `409 IdempotencyKeyReused` la misma clave con otro monto. Este change **no** toca esa compensación, que queda abierta y aceptada por el dueño, sin change asociado.
 - Escritores de `TICKET#<id>` / `META` verificados: en keno4min, `Save` (crea) y `Update` (reescribe; lo usan `Pay`, `PayAll` y `Cancel`). En draw-engine, hoy solo `functions/update-tickets` (`SET status, prizeCents, balls` condicionado a `#status = :pending`). `SettleJackpots` (planificado en `settle-club-jackpots`, D11) hace `SET jackpotCents, status = winning ADD version 1` condicionado a `status IN (lost, winning)`.
 
 ## Goals / Non-Goals
@@ -20,7 +20,7 @@ Estado actual relevante:
 
 **Non-Goals:**
 
-- Corregir la compensación de saldo del cobro y la anulación: va en `ticket-balance-compensation`, que depende de este change. Lo que queda abierto mientras tanto está en Risks.
+- Corregir la compensación de saldo del cobro y la anulación: queda abierta y aceptada por el dueño, sin change asociado. Lo que deja abierto está en Risks.
 - Migrar `Update` de `Put` a un `UpdateItem` parcial (seguimiento de `club-jackpot-sales-counter`). No sustituye al bloqueo: un `UpdateItem` que cobra con el monto leído antes de la adjudicación sigue decidiendo mal.
 - Cambiar `cronos_core` o draw-engine. Tampoco el fallo de su R6, donde una anulación legítima que gana a `update-tickets` hace fallar su condición y detiene el flujo: es ajeno a este bloqueo.
 - Reintentar automáticamente una operación sobre el estado nuevo después de un conflicto.
@@ -72,13 +72,13 @@ El costo es un `GetItem` por ganador, frente a una llamada HTTP a core por ganad
 
 ## Risks / Trade-offs
 
-- **[Residual de saldo hasta `ticket-balance-compensation`]** Con la compensación aplazada, toda escritura rechazada cae en la reversa incondicional de hoy, con claves de idempotencia fijas. Hay que verlo con sus dos caras.
+- **[Residual de saldo, abierto y aceptado sin change asociado]** Sin corregir la compensación, toda escritura rechazada cae en la reversa incondicional de hoy, con claves de idempotencia fijas. Hay que verlo con sus dos caras.
   - **Lo que el candado gana:** convierte una sobrescritura silenciosa que destruye datos en un error visible. Un cobro atrasado ya no borra un `jackpotCents` adjudicado con el acumulado reiniciado, que era una pérdida irrecuperable. Dos cobros concurrentes ya no responden éxito los dos (efectivo entregado dos veces). Dos anulaciones ya no restan dos veces de `soldCents`. Una anulación atrasada ya no pisa la liquidación.
   - **Lo que no cierra, y en parte hace más frecuente:**
     - **Doble clic o dos cajeros.** El perdedor, que antes sobrescribía, ahora es rechazado y revierte con la clave fija el crédito que comparte con el ganador. Core aplica la reversa porque su clave es nueva. **El tiquete queda pagado (o anulado) y el club sin el crédito.** Antes del candado este caso respondía éxito dos veces; ahora es su resultado normal.
     - **Reintento tras un fallo de escritura.** La reversa se aplica y el reintento del cajero repite el crédito con la misma clave fija: core lo trata como repetición y no mueve saldo. **El tiquete se cierra sin acreditar al club.** El hueco ya existe hoy y no lo introduce el candado. Lo hace más frecuente el contador caliente de `club-jackpot-sales-counter` en la anulación. Además, el candado rechaza escrituras que antes pasaban, y a cada rechazo le sigue esta misma reversa.
-    - **Cobro que choca con una adjudicación.** El cobro leído antes de la adjudicación es rechazado y revierte bien: el saldo neto es 0. Pero el reintento acredita `prizeCents + jackpotCents` con la **misma** clave fija y otro monto, y core responde `409 IdempotencyKeyReused`. **El ganador del jackpot queda impagable desde keno4min** hasta una intervención manual o hasta `ticket-balance-compensation`. El jackpot no se pierde: sigue en el tiquete. Antes del candado, ese mismo cobro lo borraba sin dejar rastro.
-  - → El dueño lo acepta al aplazar la compensación. Cada caso deja rastro: el `409` al cajero y los movimientos en core por `reference`. `ticket-balance-compensation` los cierra.
+    - **Cobro que choca con una adjudicación.** El cobro leído antes de la adjudicación es rechazado y revierte bien: el saldo neto es 0. Pero el reintento acredita `prizeCents + jackpotCents` con la **misma** clave fija y otro monto, y core responde `409 IdempotencyKeyReused`. **El ganador del jackpot queda impagable desde keno4min** hasta una intervención manual, y no hay ningún change que lo cierre. El jackpot no se pierde: sigue en el tiquete. Antes del candado, ese mismo cobro lo borraba sin dejar rastro.
+  - → Queda **abierto y aceptado, sin change asociado**: el dueño asume el riesgo por ahora. Cada caso deja rastro: el `409` al cajero y los movimientos en core por `reference`.
 - **[El bloqueo es decorativo si un escritor no participa]** Un escritor de `TICKET#<id>` / `META` que no incremente `version` deja coincidir versiones viejas. → La invariante está en ambas specs; la tarea 6.3 verifica en dev que `update-tickets` y `SettleJackpots` incrementan antes de dar el change por terminado.
 - **[`409` nuevo para el cajero]** Un cajero sin actualizar mostrará el error genérico de un `409`. → El mensaje es explícito; el ajuste del cajero va con el que ya pide `club-jackpot-sales-counter` para mostrar `jackpotCents`.
 - **[Despliegue escalonado de keno4min]** Mientras conviven instancias viejas y nuevas, una vieja reescribe con un `Put` que borra `version` y pisa a ciegas. Como este paso ocurre antes de que draw-engine adjudique, no hay jackpot en juego. → Desplegar sin solapamiento o con las ventas detenidas, como ya sugiere `club-jackpot-sales-counter` para la ronda mezclada.
@@ -93,7 +93,7 @@ Las dos afirmaciones que hoy chocan:
 
 Se reconcilian así: **en lo que toca a la adjudicación, "ese requerimiento" es este change, y como no hay interruptor, la adjudicación se enciende al desplegar `SettleJackpots`.** "No adjudicar hasta X" equivale entonces a "no desplegar draw-engine con `SettleJackpots` en un entorno hasta que X esté desplegado ahí". El orden de despliegue es el control. No se propone ningún interruptor.
 
-**El candado solo descarga el R1 de `settle-club-jackpots`:** un `Pay` atrasado deja de poder borrar `jackpotCents`, porque se rechaza. También descarga su R2: la anulación atrasada ya no pisa la liquidación. La adjudicación puede quedar encendida con este change desplegado, sin esperar a `ticket-balance-compensation`, que no condiciona la adjudicación. Lo que queda abierto mientras tanto es de saldo, no de jackpot (Risks).
+**El candado solo descarga el R1 de `settle-club-jackpots`:** un `Pay` atrasado deja de poder borrar `jackpotCents`, porque se rechaza. También descarga su R2: la anulación atrasada ya no pisa la liquidación. La adjudicación puede quedar encendida con este change desplegado, sin corregir la compensación de saldo, que no condiciona la adjudicación. Lo que queda abierto es de saldo, no de jackpot (Risks).
 
 **Condición para adjudicar, en keno4min:** `club-jackpot-sales-counter` y este change, desplegados.
 
@@ -103,9 +103,9 @@ Orden, por entorno:
 2. **`cronos_core`**, con `consume-jackpot-awarded`, antes de la primera adjudicación.
 3. **draw-engine**, con `settle-club-jackpots`: `SettleJackpots` y el `ADD version` en `update-tickets` en el mismo stack. **Este paso enciende la adjudicación** y solo se da con los pasos 1 y 2 hechos en ese entorno.
 
-`ticket-balance-compensation` se despliega cuando se decida, después del paso 1 o junto con él. No es requisito de los pasos 2 y 3.
+La compensación de saldo queda abierta y aceptada, sin change asociado. No es requisito de ninguno de los tres pasos.
 
-Este change resuelve también la Open Question de `club-jackpot-sales-counter` ("¿puede ir a producción antes del otro requerimiento?") en lo que toca al candado: van juntos. El riesgo de saldo del item caliente que motivaba esa pregunta queda en `ticket-balance-compensation`.
+En lo que toca al candado, este change y `club-jackpot-sales-counter` van juntos a producción. El riesgo de saldo del item caliente, que motivaba la Open Question de aquel change, queda abierto y aceptado por el dueño, sin change asociado; allí la pregunta figura como decidida.
 
 Entre los pasos 1 y 3, el `update-tickets` vigente todavía no incrementa `version`. Una anulación atrasada sobre un tiquete recién liquidado puede seguir pisando la liquidación, como hoy, pero ningún jackpot está en juego, porque nadie adjudica. El intervalo debe ser corto.
 

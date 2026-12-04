@@ -18,7 +18,7 @@ Las rutas y líneas se refieren al código anterior a este change.
 8. El evento `cronos.keno4min.ticket.paid` (`internal/tickets/events/ticket_paid.go`) pasa a llevar `prizeCents` y `jackpotCents` como campos **separados**, no la suma: una vez que el evento empiece a fluir sería imposible desambiguar cuánto de un pago fue premio y cuánto jackpot.
 9. Las respuestas HTTP de detalle, cupón, listado, consulta múltiple y pago de tiquetes llevan `jackpotCents` como campo aparte; el pago masivo lo lleva por tiquete y agrega `totalJackpotCents`. `prizeCents` y `totalPrizeCents` siguen siendo solo el premio normal.
 
-**Aplazado a otros dos changes de keno4min:** proteger las reescrituras del tiquete frente a cambios posteriores a su lectura (bloqueo optimista, `ticket-write-concurrency`) y corregir la compensación de saldo en cobro y anulación (`ticket-balance-compensation`). Los riesgos que quedan abiertos mientras tanto están en `design.md`.
+**Aplazado a `ticket-write-concurrency`:** proteger las reescrituras del tiquete frente a cambios posteriores a su lectura (bloqueo optimista). **Abierto y aceptado, sin change asociado:** corregir la compensación de saldo en cobro y anulación; el dueño asume el riesgo por ahora. Los riesgos que quedan abiertos están en `design.md`.
 
 **Condición para adjudicar jackpots:** este change se puede implementar y probar en dev solo (producción: `design.md`, Open Questions), pero draw-engine **no debe adjudicar** hasta que estén desplegados `ticket-write-concurrency` (el bloqueo; la compensación no es condición), el cambio en `cronos_core` y el cambio en el cajero (`design.md`, Migration Plan).
 

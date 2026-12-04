@@ -31,7 +31,7 @@ Estado actual relevante:
 - Calcular el aporte, incrementar el acumulado, sortear, resetear o elegir el objetivo. Todo es de draw-engine.
 - Crear un paquete `internal/jackpots`.
 - Agregar mensajería entre los dos repos.
-- Proteger las reescrituras del tiquete frente a cambios posteriores a su lectura (bloqueo optimista) y corregir la compensación de saldo en cobro y anulación. El bloqueo va en `ticket-write-concurrency`; la compensación, en `ticket-balance-compensation`.
+- Proteger las reescrituras del tiquete frente a cambios posteriores a su lectura (bloqueo optimista) y corregir la compensación de saldo en cobro y anulación. El bloqueo va en `ticket-write-concurrency`; la compensación queda abierta y aceptada, sin change asociado.
 - Migrar `Update` de un `Put` del item completo a un `UpdateItem` parcial (seguimiento aparte).
 - Migrar datos. Los 2 clubes de dev se corrigen a mano.
 - Cambiar `cronos_core`, `keno4min-draw-engine` o el cajero.
@@ -150,13 +150,13 @@ El cajero necesita saber cuánto efectivo entregar. Se agrega `jackpotCents` (0 
 
 ## Risks / Trade-offs
 
-Abiertos hasta `ticket-write-concurrency` (bloqueo optimista) o `ticket-balance-compensation` (compensación de saldo); cada riesgo indica cuál lo cierra:
+Abiertos hasta `ticket-write-concurrency` (bloqueo optimista), o abiertos y aceptados sin change asociado (compensación de saldo); cada riesgo indica en cuál de los dos casos está:
 
 - [Un cobro atrasado borra un jackpot] `Update` reescribe el item completo sin comprobar cambios. Si draw-engine asigna `jackpotCents` entre la lectura y el cobro, el cobro lo borra y el acumulado ya se reinició: el dinero no se puede recuperar. → **No adjudicar** hasta `ticket-write-concurrency`.
 - [Dos cobros o anulaciones concurrentes responden éxito] Ambas leen el mismo estado, core trata el segundo movimiento como repetición y los dos `Put` pueden aplicarse: dos respuestas correctas y dos eventos. En el cobro, el efectivo (premio y jackpot) se puede entregar dos veces. Ya ocurre hoy con el premio. → Lo cierra `ticket-write-concurrency`.
 - [Dos anulaciones concurrentes restan dos veces] El `Delete` de `repository.go:142-147` no tiene `ConditionExpression`; si las dos transacciones se aplican, `soldCents` resta el total dos veces. El crédito no se duplica, porque la segunda repite la misma clave. → Se acepta hasta `ticket-write-concurrency`; draw-engine usa `max(soldCents, 0)`, que evita una base negativa pero no recupera lo restado de más: mientras tanto `soldCents` puede quedar por debajo de lo vendido no anulado.
 - [Anulación atrasada pisa la liquidación] Una anulación que leyó `pending` y escribe después de `update-tickets` sobrescribe el resultado. Ya ocurre hoy; con adjudicación activa borraría además `jackpotCents`.
-- [La compensación usa claves de idempotencia fijas por tiquete] El pago (`internal/tickets/usecase/pay.go:51-57`) y la anulación (`internal/tickets/usecase/cancel.go:60-67`) mueven saldo en core **antes** de `Update` y revierten si falla. `cronos_core` deduplica por origen y clave (`ApplyExternalBalanceMovementCommandHandler`): una repetición idéntica devuelve el movimiento anterior sin mover saldo. Por tanto: (a) si de dos operaciones concurrentes sobre el mismo tiquete una falla al guardar, su reversa anula el crédito de la otra; (b) un fallo de `Update` seguido de reintento deja el tiquete cerrado sin crédito; (c) si entre el fallo y el reintento cambia el monto (se asigna un jackpot), la misma clave con otro monto da `IdempotencyKeyReused` y el tiquete queda impagable. (a) y (b) ya ocurren hoy; `ticket-balance-compensation` debe cubrir los tres.
+- [La compensación usa claves de idempotencia fijas por tiquete] El pago (`internal/tickets/usecase/pay.go:51-57`) y la anulación (`internal/tickets/usecase/cancel.go:60-67`) mueven saldo en core **antes** de `Update` y revierten si falla. `cronos_core` deduplica por origen y clave (`ApplyExternalBalanceMovementCommandHandler`): una repetición idéntica devuelve el movimiento anterior sin mover saldo. Por tanto: (a) si de dos operaciones concurrentes sobre el mismo tiquete una falla al guardar, su reversa anula el crédito de la otra; (b) un fallo de `Update` seguido de reintento deja el tiquete cerrado sin crédito; (c) si entre el fallo y el reintento cambia el monto (se asigna un jackpot), la misma clave con otro monto da `IdempotencyKeyReused` y el tiquete queda impagable. (a) y (b) ya ocurren hoy. → Los tres quedan **abiertos y aceptados, sin change asociado**: el dueño asume el riesgo por ahora.
 - [Pago masivo sobre un índice eventual] `PayAll` paga lo que devuelve `ListByNode` sobre `GSI2` (`internal/tickets/usecase/pay_all.go:92`) sin releer. `GSI2` proyecta `ALL` (`c229aeb:docs/data-model/ticket-access-patterns.md`) y es eventualmente consistente: un listado atrasado se escribe encima del item actual, puede borrar un `jackpotCents` asignado antes de la consulta pero aún no propagado, o después de ella, y puede informar como pagado ahora un tiquete que ya lo estaba.
 
 Aceptados y condiciones conocidas:
@@ -169,7 +169,7 @@ Detectados en el código:
 
 - [Ganador normal cobrado antes de la adjudicación] draw-engine solo adjudica a tiquetes `lost` o `winning` y corre después de `update-tickets` (su change `settle-club-jackpots`, D2 y D6). Quien cobre entre ambos pasos queda fuera del sorteo del jackpot. → Aceptado allá (su R5).
 - [Escritura posterior al cierre] Venta y anulación comprueban la ventana del sorteo y **después** llaman a core antes de escribir; la transacción no vuelve a comprobarla. Un `ADD` posterior a que draw-engine borre el item `SALES` lo recrea huérfano, incluso negativo, hasta que caduque su `ttl`. → Mitigación posible: draw-engine deja un margen tras el cierre; la ventana ya existe hoy para `BETS#<tir>`.
-- [Item caliente] Todas las ventas y anulaciones de un club en un sorteo escriben el mismo item dentro de transacciones. DynamoDB cancela con `TransactionCanceledException` una transacción que choca con otra en curso sobre el mismo item. En la venta se traduce en reembolso y error al cajero; en la anulación ejecuta la reversa descrita arriba, y el reintento cae en el caso (b). Este change aumenta la probabilidad de ese fallo **desde su primer despliegue**, con o sin jackpots. → Con pocos cajeros por club es baja, pero llevarlo a producción antes de `ticket-balance-compensation` está sin decidir (Open Questions).
+- [Item caliente] Todas las ventas y anulaciones de un club en un sorteo escriben el mismo item dentro de transacciones. DynamoDB cancela con `TransactionCanceledException` una transacción que choca con otra en curso sobre el mismo item. En la venta se traduce en reembolso y error al cajero; en la anulación ejecuta la reversa descrita arriba, y el reintento cae en el caso (b). Este change aumenta la probabilidad de ese fallo **desde su primer despliegue**, con o sin jackpots. → Con pocos cajeros por club es baja. Queda **abierto y aceptado, sin change asociado**: el dueño decidió llevar este change a producción asumiendo el riesgo (Open Questions).
 
 ## Migration Plan
 
@@ -182,7 +182,7 @@ Detectados en el código:
 
 **Condición para adjudicar** (las tres, desplegadas):
 
-- `ticket-write-concurrency`: bloqueo optimista, con draw-engine participando en él. La compensación de saldo (`ticket-balance-compensation`) no es condición.
+- `ticket-write-concurrency`: bloqueo optimista, con draw-engine participando en él. La compensación de saldo no es condición; queda abierta y aceptada, sin change asociado.
 - `cronos_core` con su change `consume-jackpot-awarded`.
 - El cajero mostrando y entregando `jackpotCents`.
 
@@ -190,6 +190,6 @@ Rollback: revertir draw-engine antes que keno4min. El keno4min anterior ignora l
 
 ## Open Questions
 
-- **¿Este change puede ir a producción antes de `ticket-balance-compensation`?** El contador puede provocar conflictos de transacción que, al anular, dejan al club sin la devolución (Risks, item caliente). Opciones: esperar a `ticket-balance-compensation`; o aceptar el riesgo. No bloquea implementar ni probar en dev.
+- **¿Este change puede ir a producción antes de corregir la compensación de saldo?** **Decidida: sí.** El contador puede provocar conflictos de transacción que, al anular, dejan al club sin la devolución (Risks, item caliente). Las opciones eran esperar a esa corrección o aceptar el riesgo. El dueño acepta el riesgo, y no hay change asociado que lo cierre.
 
-El bloqueo optimista y la compensación de saldo quedan aplazados a `ticket-write-concurrency` y `ticket-balance-compensation`, respectivamente.
+El bloqueo optimista queda aplazado a `ticket-write-concurrency`. La compensación de saldo queda abierta y aceptada, sin change asociado.
