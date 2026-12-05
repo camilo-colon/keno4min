@@ -21,6 +21,7 @@ func NewPayTicketHandler(useCase *usecase.Pay) *PayTicketHandler {
 
 type payTicketResponse struct {
 	PrizeCents   int64 `json:"prizeCents"`
+	JackpotCents int64 `json:"jackpotCents"`
 	BalanceCents int64 `json:"balanceCents"`
 }
 
@@ -50,5 +51,5 @@ func (h *PayTicketHandler) Handle(ctx fiber.Ctx) error {
 	case err != nil:
 		return ctx.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not pay ticket"})
 	}
-	return ctx.Status(fiber.StatusOK).JSON(payTicketResponse{PrizeCents: result.PrizeCents, BalanceCents: result.BalanceCents})
+	return ctx.Status(fiber.StatusOK).JSON(payTicketResponse{PrizeCents: result.PrizeCents, JackpotCents: result.JackpotCents, BalanceCents: result.BalanceCents})
 }

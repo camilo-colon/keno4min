@@ -51,7 +51,7 @@ func (c *Create) Execute(ctx context.Context, params CreateParams) (*CreateResul
 	if !draw.AcceptsTicketsAt(c.now().UTC()) {
 		return nil, tickets.ErrBettingClosed
 	}
-	adminID, err := c.adminOf(ctx, params.NodeID)
+	adminID, contributionBps, err := c.adminOf(ctx, params.NodeID)
 	if err != nil {
 		return nil, err
 	}
@@ -68,25 +68,31 @@ func (c *Create) Execute(ctx context.Context, params CreateParams) (*CreateResul
 	if err != nil {
 		return nil, err
 	}
-	if err := c.repository.Save(ctx, ticket); err != nil {
+	if err := c.repository.Save(ctx, ticket, contributionBps); err != nil {
 		_, refundErr := c.balance.Credit(context.WithoutCancel(ctx), saleReversal(ticket))
 		return nil, errors.Join(err, refundErr)
 	}
 	return &CreateResult{Ticket: ticket, BalanceCents: debit.BalanceAfterCents}, nil
 }
 
-func (c *Create) adminOf(ctx context.Context, nodeID uuid.UUID) (uuid.UUID, error) {
+// adminOf resolves the parent admin and the contribution rate from a single read of
+// the node. The rate is 0 when the node has no jackpot configuration.
+func (c *Create) adminOf(ctx context.Context, nodeID uuid.UUID) (uuid.UUID, int64, error) {
 	node, err := c.nodes.FindById(ctx, nodeID)
 	if err != nil {
-		return uuid.Nil(), err
+		return uuid.Nil(), 0, err
 	}
 	if node == nil {
-		return uuid.Nil(), ErrNodeNotFound
+		return uuid.Nil(), 0, ErrNodeNotFound
 	}
 	if node.ParentId == nil {
-		return uuid.Nil(), ErrNodeWithoutAdmin
+		return uuid.Nil(), 0, ErrNodeWithoutAdmin
 	}
-	return *node.ParentId, nil
+	var contributionBps int64
+	if node.JackpotConfig != nil {
+		contributionBps = node.JackpotConfig.ContributionBps
+	}
+	return *node.ParentId, contributionBps, nil
 }
 
 func saleDebit(ticket *tickets.Ticket) ports.BalanceMovement {

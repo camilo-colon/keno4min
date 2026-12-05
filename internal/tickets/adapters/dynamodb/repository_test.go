@@ -23,6 +23,14 @@ type capturedTransaction struct {
 type capturedWrite struct {
 	Put    *capturedPut
 	Delete *capturedDelete
+	Update *capturedUpdate
+}
+
+type capturedUpdate struct {
+	Key                       map[string]capturedValue
+	UpdateExpression          string
+	ExpressionAttributeNames  map[string]string
+	ExpressionAttributeValues map[string]capturedValue
 }
 
 type capturedPut struct {
@@ -43,7 +51,7 @@ func TestSaveWritesExactlyOneBetsRecord(t *testing.T) {
 	repository, captured := newCapturingRepository(t)
 	ticket := newPendingTicket(t)
 
-	if err := repository.Save(t.Context(), ticket); err != nil {
+	if err := repository.Save(t.Context(), ticket, 10); err != nil {
 		t.Fatal(err)
 	}
 
@@ -55,7 +63,7 @@ func TestSaveWritesExactlyOneBetsRecord(t *testing.T) {
 	if record["PK"].S != "BETS#4321" {
 		t.Fatalf("PK = %q, want BETS#4321", record["PK"].S)
 	}
-	if wantSK := ticket.AdminID.String() + "#" + ticket.ID.String(); record["SK"].S != wantSK {
+	if wantSK := ticket.AdminID.String() + "#" + ticket.NodeID.String() + "#" + ticket.ID.String(); record["SK"].S != wantSK {
 		t.Fatalf("SK = %q, want %q", record["SK"].S, wantSK)
 	}
 	wantBets := []byte{
@@ -93,7 +101,7 @@ func TestUpdateOfCancelledTicketDeletesItsBetsRecord(t *testing.T) {
 	if deleted[0]["PK"].S != "BETS#4321" {
 		t.Fatalf("PK = %q, want BETS#4321", deleted[0]["PK"].S)
 	}
-	if wantSK := ticket.AdminID.String() + "#" + ticket.ID.String(); deleted[0]["SK"].S != wantSK {
+	if wantSK := ticket.AdminID.String() + "#" + ticket.NodeID.String() + "#" + ticket.ID.String(); deleted[0]["SK"].S != wantSK {
 		t.Fatalf("SK = %q, want %q", deleted[0]["SK"].S, wantSK)
 	}
 }
@@ -116,13 +124,25 @@ func TestUpdateOfPaidTicketKeepsItsBetsRecord(t *testing.T) {
 }
 
 func newCapturingRepository(t *testing.T) (Repository, *capturedTransaction) {
+	return newRepositoryAnswering(t, http.StatusOK, "{}")
+}
+
+// newRejectingRepository answers every transaction as DynamoDB does when it cancels one.
+func newRejectingRepository(t *testing.T) (Repository, *capturedTransaction) {
+	return newRepositoryAnswering(t, http.StatusBadRequest,
+		`{"__type":"com.amazonaws.dynamodb.v20120810#TransactionCanceledException",`+
+			`"Message":"Transaction cancelled","CancellationReasons":[{"Code":"None"},{"Code":"TransactionConflict"}]}`)
+}
+
+func newRepositoryAnswering(t *testing.T, status int, body string) (Repository, *capturedTransaction) {
 	captured := &capturedTransaction{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := json.NewDecoder(r.Body).Decode(captured); err != nil {
 			t.Error(err)
 		}
 		w.Header().Set("Content-Type", "application/x-amz-json-1.0")
-		_, _ = w.Write([]byte("{}"))
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(server.Close)
 
@@ -161,4 +181,14 @@ func betsRecordDeletes(captured *capturedTransaction) []map[string]capturedValue
 		}
 	}
 	return keys
+}
+
+func salesCounterUpdates(captured *capturedTransaction) []*capturedUpdate {
+	var updates []*capturedUpdate
+	for _, write := range captured.TransactItems {
+		if write.Update != nil && strings.HasPrefix(write.Update.Key["PK"].S, "SALES#") {
+			updates = append(updates, write.Update)
+		}
+	}
+	return updates
 }

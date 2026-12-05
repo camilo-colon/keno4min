@@ -2,6 +2,7 @@ package http
 
 import (
 	"github.com/cronos/keno4min/internal/draws/usecase"
+	"github.com/cronos/keno4min/internal/platform/auth"
 	"github.com/gofiber/fiber/v3"
 )
 
@@ -14,7 +15,11 @@ func NewGetRuntimeHandler(useCase *usecase.GetRuntime) *GetRuntimeHandler {
 }
 
 func (h *GetRuntimeHandler) Handle(ctx fiber.Ctx) error {
-	result, err := h.useCase.Execute(ctx)
+	identity, ok := auth.FromContext(ctx)
+	if !ok {
+		return ctx.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "missing or invalid bearer token"})
+	}
+	result, err := h.useCase.Execute(ctx, identity.NodeID)
 	if err != nil {
 		return fiber.ErrInternalServerError
 	}

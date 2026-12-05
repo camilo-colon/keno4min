@@ -26,7 +26,7 @@ func betsRecordPK(ticket *tickets.Ticket) string {
 }
 
 func betsRecordSK(ticket *tickets.Ticket) string {
-	return ticket.AdminID.String() + "#" + ticket.ID.String()
+	return ticket.AdminID.String() + "#" + ticket.NodeID.String() + "#" + ticket.ID.String()
 }
 
 func betsRecordKey(ticket *tickets.Ticket) map[string]types.AttributeValue {

@@ -25,11 +25,13 @@ type ticketItem struct {
 	Bets       []betItem `dynamodbav:"bets"`
 	Status     string    `dynamodbav:"status"`
 	PrizeCents int64     `dynamodbav:"prizeCents"`
-	Balls      []uint    `dynamodbav:"balls,omitempty"`
-	CreatedBy  string    `dynamodbav:"createdBy"`
-	CreatedAt  string    `dynamodbav:"createdAt"`
-	PaidBy     string    `dynamodbav:"paidBy,omitempty"`
-	PaidAt     string    `dynamodbav:"paidAt,omitempty"`
+	// omitempty: a new ticket has no jackpot assigned and a missing attribute reads as 0.
+	JackpotCents int64  `dynamodbav:"jackpotCents,omitempty"`
+	Balls        []uint `dynamodbav:"balls,omitempty"`
+	CreatedBy    string `dynamodbav:"createdBy"`
+	CreatedAt    string `dynamodbav:"createdAt"`
+	PaidBy       string `dynamodbav:"paidBy,omitempty"`
+	PaidAt       string `dynamodbav:"paidAt,omitempty"`
 }
 
 // createdAtLayout fixes the millisecond width so lexical order matches chronological order.
@@ -98,25 +100,26 @@ func toItem(ticket *tickets.Ticket) ticketItem {
 
 	createdAt := formatCreatedAt(ticket.CreatedAt)
 	return ticketItem{
-		PK:         "TICKET#" + ticket.ID.String(),
-		SK:         "META",
-		GSI1PK:     "TICKETS#TIR#" + strconv.FormatUint(ticket.TIR, 10),
-		GSI1SK:     "TICKET#" + ticket.ID.String(),
-		GSI2PK:     "TICKETS#NODE#" + ticket.NodeID.String(),
-		GSI2SK:     createdAt,
-		TicketID:   ticket.ID.String(),
-		Coupon:     ticket.Coupon,
-		NodeID:     ticket.NodeID.String(),
-		AdminID:    formatAdminID(ticket.AdminID),
-		TIR:        ticket.TIR,
-		Bets:       bets,
-		Status:     string(ticket.Status),
-		PrizeCents: ticket.PrizeCents,
-		Balls:      toBallItems(ticket.Balls),
-		CreatedBy:  ticket.CreatedBy,
-		CreatedAt:  createdAt,
-		PaidBy:     ticket.PaidBy,
-		PaidAt:     formatPaidAt(ticket.PaidAt),
+		PK:           "TICKET#" + ticket.ID.String(),
+		SK:           "META",
+		GSI1PK:       "TICKETS#TIR#" + strconv.FormatUint(ticket.TIR, 10),
+		GSI1SK:       "TICKET#" + ticket.ID.String(),
+		GSI2PK:       "TICKETS#NODE#" + ticket.NodeID.String(),
+		GSI2SK:       createdAt,
+		TicketID:     ticket.ID.String(),
+		Coupon:       ticket.Coupon,
+		NodeID:       ticket.NodeID.String(),
+		AdminID:      formatAdminID(ticket.AdminID),
+		TIR:          ticket.TIR,
+		Bets:         bets,
+		Status:       string(ticket.Status),
+		PrizeCents:   ticket.PrizeCents,
+		JackpotCents: ticket.JackpotCents,
+		Balls:        toBallItems(ticket.Balls),
+		CreatedBy:    ticket.CreatedBy,
+		CreatedAt:    createdAt,
+		PaidBy:       ticket.PaidBy,
+		PaidAt:       formatPaidAt(ticket.PaidAt),
 	}
 }
 
@@ -152,19 +155,20 @@ func fromItem(item ticketItem) (*tickets.Ticket, error) {
 	}
 
 	return &tickets.Ticket{
-		ID:         id,
-		Coupon:     item.Coupon,
-		NodeID:     nodeID,
-		AdminID:    adminID,
-		TIR:        item.TIR,
-		Bets:       bets,
-		Status:     tickets.Status(item.Status),
-		PrizeCents: item.PrizeCents,
-		Balls:      fromBallItems(item.Balls),
-		CreatedBy:  item.CreatedBy,
-		CreatedAt:  createdAt.UTC(),
-		PaidBy:     item.PaidBy,
-		PaidAt:     paidAt.UTC(),
+		ID:           id,
+		Coupon:       item.Coupon,
+		NodeID:       nodeID,
+		AdminID:      adminID,
+		TIR:          item.TIR,
+		Bets:         bets,
+		Status:       tickets.Status(item.Status),
+		PrizeCents:   item.PrizeCents,
+		JackpotCents: item.JackpotCents,
+		Balls:        fromBallItems(item.Balls),
+		CreatedBy:    item.CreatedBy,
+		CreatedAt:    createdAt.UTC(),
+		PaidBy:       item.PaidBy,
+		PaidAt:       paidAt.UTC(),
 	}, nil
 }
 

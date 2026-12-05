@@ -21,16 +21,16 @@ func NewCreate(repository ports.Repository) *Create {
 }
 
 type CreateParams struct {
-	ID           uuid.UUID
-	ParentId     *uuid.UUID
-	Type         nodes.NodeType
-	Name         string
-	Address      string
-	TimeZone     string
-	Currency     string
-	BalanceCents int
-	Active       bool
-	Jackpot      *nodes.Jackpot
+	ID            uuid.UUID
+	ParentId      *uuid.UUID
+	Type          nodes.NodeType
+	Name          string
+	Address       string
+	TimeZone      string
+	Currency      string
+	BalanceCents  int
+	Active        bool
+	JackpotConfig *nodes.JackpotConfig
 }
 
 func (c *Create) Execute(ctx context.Context, params CreateParams) error {
@@ -50,6 +50,6 @@ func (c *Create) Execute(ctx context.Context, params CreateParams) error {
 			return fmt.Errorf("%w: %s", ErrParentNotFound, *params.ParentId)
 		}
 	}
-	node := nodes.New(params.ID, params.ParentId, params.Type, params.Name, params.Address, params.TimeZone, params.Currency, params.BalanceCents, params.Active, params.Jackpot)
+	node := nodes.New(params.ID, params.ParentId, params.Type, params.Name, params.Address, params.TimeZone, params.Currency, params.BalanceCents, params.Active, params.JackpotConfig)
 	return c.repository.Save(ctx, node)
 }

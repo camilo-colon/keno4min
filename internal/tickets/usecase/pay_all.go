@@ -37,9 +37,10 @@ type PayAllParams struct {
 }
 
 type PaidTicket struct {
-	TicketID   uuid.UUID
-	Coupon     string
-	PrizeCents int64
+	TicketID     uuid.UUID
+	Coupon       string
+	PrizeCents   int64
+	JackpotCents int64
 }
 
 type FailedTicket struct {
@@ -63,6 +64,14 @@ func (r *PayAllResult) TotalPrizeCents() int64 {
 	return total
 }
 
+func (r *PayAllResult) TotalJackpotCents() int64 {
+	var total int64
+	for _, paid := range r.Paid {
+		total += paid.JackpotCents
+	}
+	return total
+}
+
 func (p *PayAll) Execute(ctx context.Context, params PayAllParams) (*PayAllResult, error) {
 	if err := validateDateRange(params.From, params.To); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidPayAllParams, err)
@@ -80,7 +89,7 @@ func (p *PayAll) Execute(ctx context.Context, params PayAllParams) (*PayAllResul
 			result.Failed = append(result.Failed, FailedTicket{TicketID: ticket.ID, Coupon: ticket.Coupon, Err: err})
 			continue
 		}
-		result.Paid = append(result.Paid, PaidTicket{TicketID: ticket.ID, Coupon: ticket.Coupon, PrizeCents: paid.PrizeCents})
+		result.Paid = append(result.Paid, PaidTicket{TicketID: ticket.ID, Coupon: ticket.Coupon, PrizeCents: paid.PrizeCents, JackpotCents: paid.JackpotCents})
 		result.BalanceCents = &paid.BalanceCents
 	}
 	return result, nil

@@ -4,16 +4,19 @@ import (
 	"context"
 	"math"
 	"time"
+	"uuid"
 
 	"github.com/cronos/keno4min/internal/draws/ports"
+	nodeports "github.com/cronos/keno4min/internal/nodes/ports"
 )
 
 type GetRuntime struct {
 	repository ports.Repository
+	nodes      nodeports.Repository
 }
 
-func NewGetRuntime(repository ports.Repository) *GetRuntime {
-	return &GetRuntime{repository: repository}
+func NewGetRuntime(repository ports.Repository, nodes nodeports.Repository) *GetRuntime {
+	return &GetRuntime{repository: repository, nodes: nodes}
 }
 
 type HistoryResult struct {
@@ -29,17 +32,23 @@ type GetRuntimeResult struct {
 	TimeBetOff int             `json:"time_betoff"`
 	Idv        string          `json:"idv"`
 	Balls      []int           `json:"balls"`
-	Jp1        int             `json:"jp1"`
+	Jp1        int64           `json:"jp1"`
 	History    []HistoryResult `json:"history"`
 }
 
-func (g *GetRuntime) Execute(ctx context.Context) (*GetRuntimeResult, error) {
+// Execute builds the runtime the cashier of a club sees; jp1 is the jackpot of that club.
+func (g *GetRuntime) Execute(ctx context.Context, clubID uuid.UUID) (*GetRuntimeResult, error) {
 	runtime, err := g.repository.GetRuntime(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	draws, err := g.repository.GetLatestDraws(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	jackpot, err := g.jackpotOf(ctx, clubID)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +71,7 @@ func (g *GetRuntime) Execute(ctx context.Context) (*GetRuntimeResult, error) {
 		TimeRound:  157,
 		TimeWait:   -23,
 		TimeBetOff: -10,
-		Jp1:        10000_00,
+		Jp1:        jackpot,
 		History:    history,
 	}
 
@@ -76,4 +85,25 @@ func (g *GetRuntime) Execute(ctx context.Context) (*GetRuntimeResult, error) {
 	}
 
 	return result, nil
+}
+
+// jackpotOf shows the accumulated jackpot of the club. Only while draw-engine has not
+// created its item does it fall back to the seed of the club configuration, which is
+// read only then; a club without configuration shows 0. Showing the seed writes nothing.
+func (g *GetRuntime) jackpotOf(ctx context.Context, clubID uuid.UUID) (int64, error) {
+	accumulated, found, err := g.nodes.FindJackpotAccumulatedCents(ctx, clubID)
+	if err != nil {
+		return 0, err
+	}
+	if found {
+		return accumulated, nil
+	}
+	node, err := g.nodes.FindById(ctx, clubID)
+	if err != nil {
+		return 0, err
+	}
+	if node == nil || node.JackpotConfig == nil {
+		return 0, nil
+	}
+	return node.JackpotConfig.SeedCents, nil
 }

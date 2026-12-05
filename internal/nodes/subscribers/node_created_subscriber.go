@@ -28,16 +28,16 @@ func (h NodeCreatedSubscriber) On(ctx context.Context, domainEvent common.Domain
 		return errors.New("domain event isn't NodeCreatedDomainEvent")
 	}
 	return h.create.Execute(ctx, usecase.CreateParams{
-		ID:           event.NodeId,
-		ParentId:     event.ParentId,
-		Type:         event.NodeType,
-		Name:         event.Name,
-		Address:      event.Address,
-		TimeZone:     event.TimeZone,
-		Currency:     event.Currency,
-		BalanceCents: event.BalanceCents,
-		Active:       event.Active,
-		Jackpot:      toJackpot(event.Jackpot),
+		ID:            event.NodeId,
+		ParentId:      event.ParentId,
+		Type:          event.NodeType,
+		Name:          event.Name,
+		Address:       event.Address,
+		TimeZone:      event.TimeZone,
+		Currency:      event.Currency,
+		BalanceCents:  event.BalanceCents,
+		Active:        event.Active,
+		JackpotConfig: toJackpotConfig(event.Jackpot),
 	})
 }
 
@@ -49,11 +49,11 @@ func (n NodeCreatedSubscriber) Name() string {
 	return "cronos.keno4min.node.create_on_node_created"
 }
 
-func toJackpot(jackpot *events.NodeCreatedJackpot) *nodes.Jackpot {
+func toJackpotConfig(jackpot *events.NodeCreatedJackpot) *nodes.JackpotConfig {
 	if jackpot == nil {
 		return nil
 	}
-	return &nodes.Jackpot{
+	return &nodes.JackpotConfig{
 		SeedCents:       jackpot.SeedCents,
 		MinCents:        jackpot.MinCents,
 		MaxCents:        jackpot.MaxCents,

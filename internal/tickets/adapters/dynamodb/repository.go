@@ -72,7 +72,7 @@ func (r Repository) GenerateCoupon(ctx context.Context) (string, error) {
 	return fmt.Sprintf("%04d", counter), nil
 }
 
-func (r Repository) Save(ctx context.Context, ticket *tickets.Ticket) error {
+func (r Repository) Save(ctx context.Context, ticket *tickets.Ticket, contributionBps int64) error {
 	if ticket == nil {
 		return errors.New("ticket is required")
 	}
@@ -116,8 +116,13 @@ func (r Repository) Save(ctx context.Context, ticket *tickets.Ticket) error {
 		return fmt.Errorf("outbox for ticket %s: %w", ticket.ID, err)
 	}
 
+	// The ticket stays first and the counter goes last: callers read
+	// CancellationReasons by position.
+	transactItems = append(transactItems, outboxItems...)
+	transactItems = append(transactItems, r.saleCounterUpdate(ticket, contributionBps))
+
 	_, err = r.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
-		TransactItems: append(transactItems, outboxItems...),
+		TransactItems: transactItems,
 	})
 	if err != nil {
 		return fmt.Errorf("save ticket %s: %w", ticket.ID, err)
@@ -150,8 +155,13 @@ func (r Repository) Update(ctx context.Context, ticket *tickets.Ticket) error {
 		return fmt.Errorf("outbox for ticket %s: %w", ticket.ID, err)
 	}
 
+	transactItems = append(transactItems, outboxItems...)
+	if ticket.Status == tickets.StatusCancelled {
+		transactItems = append(transactItems, r.cancelCounterUpdate(ticket))
+	}
+
 	_, err = r.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
-		TransactItems: append(transactItems, outboxItems...),
+		TransactItems: transactItems,
 	})
 	if err != nil {
 		return fmt.Errorf("update ticket %s: %w", ticket.ID, err)

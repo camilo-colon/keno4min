@@ -29,8 +29,11 @@ type TicketPage struct {
 
 type Repository interface {
 	GenerateCoupon(context.Context) (string, error)
-	Save(context.Context, *tickets.Ticket) error
-	// Update rewrites an existing ticket with its pending events.
+	// Save stores a new ticket and adds its total to the sales counter of its club
+	// and draw, fixing the contribution rate (0 for a club without jackpot).
+	Save(ctx context.Context, ticket *tickets.Ticket, contributionBps int64) error
+	// Update rewrites an existing ticket with its pending events. Cancelling it also
+	// subtracts its total from the sales counter.
 	Update(context.Context, *tickets.Ticket) error
 	GetByID(context.Context, uuid.UUID) (*tickets.Ticket, error)
 	GetByCoupon(context.Context, string) (*tickets.Ticket, error)

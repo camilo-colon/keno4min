@@ -40,7 +40,7 @@ func (h *LookupTicketsHandler) Handle(ctx fiber.Ctx) error {
 	}
 	items := make([]lookupTicketResponse, len(found))
 	for i, ticket := range found {
-		items[i] = lookupTicketResponse{ID: ticket.ID.String(), Status: ticket.Status, PrizeCents: ticket.PrizeCents}
+		items[i] = lookupTicketResponse{ID: ticket.ID.String(), Status: ticket.Status, PrizeCents: ticket.PrizeCents, JackpotCents: ticket.JackpotCents}
 	}
 	return ctx.JSON(lookupTicketsResponse{Items: items})
 }
@@ -50,7 +50,8 @@ type lookupTicketsResponse struct {
 }
 
 type lookupTicketResponse struct {
-	ID         string         `json:"id"`
-	Status     tickets.Status `json:"status"`
-	PrizeCents int64          `json:"prizeCents"`
+	ID           string         `json:"id"`
+	Status       tickets.Status `json:"status"`
+	PrizeCents   int64          `json:"prizeCents"`
+	JackpotCents int64          `json:"jackpotCents"`
 }

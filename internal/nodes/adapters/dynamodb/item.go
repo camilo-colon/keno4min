@@ -8,23 +8,23 @@ import (
 )
 
 type nodeItem struct {
-	PK           string       `dynamodbav:"PK"`
-	SK           string       `dynamodbav:"SK"`
-	GSI1PK       string       `dynamodbav:"GSI1PK,omitempty"`
-	GSI1SK       string       `dynamodbav:"GSI1SK,omitempty"`
-	ID           string       `dynamodbav:"id"`
-	ParentID     string       `dynamodbav:"parentId,omitempty"`
-	Type         string       `dynamodbav:"type"`
-	Name         string       `dynamodbav:"name"`
-	Address      string       `dynamodbav:"address"`
-	TimeZone     string       `dynamodbav:"timeZone"`
-	Currency     string       `dynamodbav:"currency"`
-	BalanceCents int          `dynamodbav:"balanceCents"`
-	Active       bool         `dynamodbav:"active"`
-	Jackpot      *jackpotItem `dynamodbav:"jackpot,omitempty"`
+	PK            string             `dynamodbav:"PK"`
+	SK            string             `dynamodbav:"SK"`
+	GSI1PK        string             `dynamodbav:"GSI1PK,omitempty"`
+	GSI1SK        string             `dynamodbav:"GSI1SK,omitempty"`
+	ID            string             `dynamodbav:"id"`
+	ParentID      string             `dynamodbav:"parentId,omitempty"`
+	Type          string             `dynamodbav:"type"`
+	Name          string             `dynamodbav:"name"`
+	Address       string             `dynamodbav:"address"`
+	TimeZone      string             `dynamodbav:"timeZone"`
+	Currency      string             `dynamodbav:"currency"`
+	BalanceCents  int                `dynamodbav:"balanceCents"`
+	Active        bool               `dynamodbav:"active"`
+	JackpotConfig *jackpotConfigItem `dynamodbav:"jackpotConfig,omitempty"`
 }
 
-type jackpotItem struct {
+type jackpotConfigItem struct {
 	SeedCents       int64 `dynamodbav:"seedCents"`
 	MinCents        int64 `dynamodbav:"minCents"`
 	MaxCents        int64 `dynamodbav:"maxCents"`
@@ -44,12 +44,12 @@ func toItem(node *nodes.Node) nodeItem {
 		BalanceCents: node.BalanceCents,
 		Active:       node.Active,
 	}
-	if node.Jackpot != nil {
-		item.Jackpot = &jackpotItem{
-			SeedCents:       node.Jackpot.SeedCents,
-			MinCents:        node.Jackpot.MinCents,
-			MaxCents:        node.Jackpot.MaxCents,
-			ContributionBps: node.Jackpot.ContributionBps,
+	if node.JackpotConfig != nil {
+		item.JackpotConfig = &jackpotConfigItem{
+			SeedCents:       node.JackpotConfig.SeedCents,
+			MinCents:        node.JackpotConfig.MinCents,
+			MaxCents:        node.JackpotConfig.MaxCents,
+			ContributionBps: node.JackpotConfig.ContributionBps,
 		}
 	}
 	if node.ParentId != nil {
@@ -73,15 +73,15 @@ func fromItem(item nodeItem) (*nodes.Node, error) {
 		}
 		parentID = &parsed
 	}
-	var jackpot *nodes.Jackpot
-	if item.Jackpot != nil {
-		jackpot = &nodes.Jackpot{
-			SeedCents:       item.Jackpot.SeedCents,
-			MinCents:        item.Jackpot.MinCents,
-			MaxCents:        item.Jackpot.MaxCents,
-			ContributionBps: item.Jackpot.ContributionBps,
+	var jackpotConfig *nodes.JackpotConfig
+	if item.JackpotConfig != nil {
+		jackpotConfig = &nodes.JackpotConfig{
+			SeedCents:       item.JackpotConfig.SeedCents,
+			MinCents:        item.JackpotConfig.MinCents,
+			MaxCents:        item.JackpotConfig.MaxCents,
+			ContributionBps: item.JackpotConfig.ContributionBps,
 		}
 	}
 	return nodes.New(id, parentID, nodes.NodeType(item.Type), item.Name,
-		item.Address, item.TimeZone, item.Currency, item.BalanceCents, item.Active, jackpot), nil
+		item.Address, item.TimeZone, item.Currency, item.BalanceCents, item.Active, jackpotConfig), nil
 }

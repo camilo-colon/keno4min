@@ -49,11 +49,13 @@ type Ticket struct {
 	Bets       []Bet
 	Status     Status
 	PrizeCents int64
-	Balls      []uint8
-	CreatedBy  string
-	CreatedAt  time.Time
-	PaidBy     string
-	PaidAt     time.Time
+	// JackpotCents is assigned by draw-engine; keno4min only preserves and pays it.
+	JackpotCents int64
+	Balls        []uint8
+	CreatedBy    string
+	CreatedAt    time.Time
+	PaidBy       string
+	PaidAt       time.Time
 }
 
 func Create(id uuid.UUID, coupon string, nodeID uuid.UUID, adminID uuid.UUID, tir uint64, bets []Bet, createdBy string) (*Ticket, error) {
@@ -115,7 +117,8 @@ func (t *Ticket) Cancel(cancelledBy string, at time.Time) error {
 }
 
 // Pay moves a winning ticket to paid and records who handed over the prize.
-// Ownership is checked by the caller; the jackpot is not part of the prize yet.
+// Ownership is checked by the caller. A winning ticket is payable when its prize plus
+// its jackpot is positive; the jackpot may be the only amount.
 func (t *Ticket) Pay(paidBy string, at time.Time) error {
 	if strings.TrimSpace(paidBy) == "" {
 		return errors.New("paid by is required")
@@ -130,8 +133,8 @@ func (t *Ticket) Pay(paidBy string, at time.Time) error {
 	default:
 		return ErrTicketNotPayable
 	}
-	// A winning ticket always carries a prize; a zero one means corrupt settlement data.
-	if t.PrizeCents <= 0 {
+	// A winning ticket always carries a prize or a jackpot; neither means corrupt settlement data.
+	if t.PrizeCents+t.JackpotCents <= 0 {
 		return ErrTicketNotPayable
 	}
 
@@ -139,11 +142,12 @@ func (t *Ticket) Pay(paidBy string, at time.Time) error {
 	t.PaidBy = paidBy
 	t.PaidAt = at.UTC()
 	t.Record(events.TicketPaid{
-		BaseEvent:  common.NewBaseEvent(t.PaidAt),
-		TicketID:   t.ID,
-		Game:       Game,
-		PaidBy:     paidBy,
-		PrizeCents: t.PrizeCents,
+		BaseEvent:    common.NewBaseEvent(t.PaidAt),
+		TicketID:     t.ID,
+		Game:         Game,
+		PaidBy:       paidBy,
+		PrizeCents:   t.PrizeCents,
+		JackpotCents: t.JackpotCents,
 	})
 	return nil
 }

@@ -29,6 +29,7 @@ type PayParams struct {
 
 type PayResult struct {
 	PrizeCents   int64
+	JackpotCents int64
 	BalanceCents int64
 }
 
@@ -56,13 +57,13 @@ func (p *Pay) payTicket(ctx context.Context, ticket *tickets.Ticket, paidBy stri
 		_, debitErr := p.balance.Debit(context.WithoutCancel(ctx), paymentReversal(ticket))
 		return nil, errors.Join(err, debitErr)
 	}
-	return &PayResult{PrizeCents: ticket.PrizeCents, BalanceCents: credit.BalanceAfterCents}, nil
+	return &PayResult{PrizeCents: ticket.PrizeCents, JackpotCents: ticket.JackpotCents, BalanceCents: credit.BalanceAfterCents}, nil
 }
 
 func paymentCredit(ticket *tickets.Ticket) ports.BalanceMovement {
 	return ports.BalanceMovement{
 		NodeID:         ticket.NodeID,
-		AmountCents:    ticket.PrizeCents,
+		AmountCents:    ticket.PrizeCents + ticket.JackpotCents,
 		Reason:         ports.ReasonTicketPayment,
 		Reference:      ticket.ID.String(),
 		IdempotencyKey: fmt.Sprintf("ticket:%s:pay-credit", ticket.ID),

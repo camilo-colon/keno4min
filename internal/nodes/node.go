@@ -9,7 +9,7 @@ const (
 	Club  NodeType = "Club"
 )
 
-type Jackpot struct {
+type JackpotConfig struct {
 	SeedCents       int64
 	MinCents        int64
 	MaxCents        int64
@@ -17,29 +17,29 @@ type Jackpot struct {
 }
 
 type Node struct {
-	ID           uuid.UUID
-	ParentId     *uuid.UUID
-	Type         NodeType
-	Name         string
-	Address      string
-	TimeZone     string
-	Currency     string
-	BalanceCents int
-	Active       bool
-	Jackpot      *Jackpot
+	ID            uuid.UUID
+	ParentId      *uuid.UUID
+	Type          NodeType
+	Name          string
+	Address       string
+	TimeZone      string
+	Currency      string
+	BalanceCents  int
+	Active        bool
+	JackpotConfig *JackpotConfig
 }
 
-func New(id uuid.UUID, parentId *uuid.UUID, nodeType NodeType, name, address, timeZone, currency string, balanceCents int, active bool, jackpot *Jackpot) *Node {
+func New(id uuid.UUID, parentId *uuid.UUID, nodeType NodeType, name, address, timeZone, currency string, balanceCents int, active bool, jackpotConfig *JackpotConfig) *Node {
 	return &Node{
-		ID:           id,
-		ParentId:     parentId,
-		Type:         nodeType,
-		Name:         name,
-		TimeZone:     timeZone,
-		Address:      address,
-		Currency:     currency,
-		BalanceCents: balanceCents,
-		Active:       active,
-		Jackpot:      jackpot,
+		ID:            id,
+		ParentId:      parentId,
+		Type:          nodeType,
+		Name:          name,
+		TimeZone:      timeZone,
+		Address:       address,
+		Currency:      currency,
+		BalanceCents:  balanceCents,
+		Active:        active,
+		JackpotConfig: jackpotConfig,
 	}
 }

@@ -58,22 +58,23 @@ type listTicketsResponse struct {
 }
 
 type listTicketResponse struct {
-	ID         string         `json:"id"`
-	Coupon     string         `json:"coupon"`
-	TIR        uint64         `json:"tir"`
-	TotalCents int64          `json:"totalCents"`
-	Status     tickets.Status `json:"status"`
-	PrizeCents int64          `json:"prizeCents"`
-	CreatedBy  string         `json:"createdBy"`
-	CreatedAt  time.Time      `json:"createdAt"`
-	PaidBy     string         `json:"paidBy,omitempty"`
-	PaidAt     time.Time      `json:"paidAt,omitzero"`
+	ID           string         `json:"id"`
+	Coupon       string         `json:"coupon"`
+	TIR          uint64         `json:"tir"`
+	TotalCents   int64          `json:"totalCents"`
+	Status       tickets.Status `json:"status"`
+	PrizeCents   int64          `json:"prizeCents"`
+	JackpotCents int64          `json:"jackpotCents"`
+	CreatedBy    string         `json:"createdBy"`
+	CreatedAt    time.Time      `json:"createdAt"`
+	PaidBy       string         `json:"paidBy,omitempty"`
+	PaidAt       time.Time      `json:"paidAt,omitzero"`
 }
 
 func toListTicketResponse(ticket *tickets.Ticket) listTicketResponse {
 	result := listTicketResponse{
 		ID: ticket.ID.String(), Coupon: ticket.Coupon,
-		TIR: ticket.TIR, Status: ticket.Status, PrizeCents: ticket.PrizeCents, CreatedBy: ticket.CreatedBy, CreatedAt: ticket.CreatedAt,
+		TIR: ticket.TIR, Status: ticket.Status, PrizeCents: ticket.PrizeCents, JackpotCents: ticket.JackpotCents, CreatedBy: ticket.CreatedBy, CreatedAt: ticket.CreatedAt,
 		PaidBy: ticket.PaidBy, PaidAt: ticket.PaidAt,
 	}
 	for _, bet := range ticket.Bets {

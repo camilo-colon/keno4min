@@ -25,17 +25,19 @@ func NewPayAllTicketsHandler(useCase *usecase.PayAll) *PayAllTicketsHandler {
 }
 
 type payAllTicketsResponse struct {
-	PaidCount       int                    `json:"paidCount"`
-	TotalPrizeCents int64                  `json:"totalPrizeCents"`
-	BalanceCents    *int64                 `json:"balanceCents,omitempty"`
-	Paid            []paidTicketResponse   `json:"paid"`
-	Failed          []failedTicketResponse `json:"failed"`
+	PaidCount         int                    `json:"paidCount"`
+	TotalPrizeCents   int64                  `json:"totalPrizeCents"`
+	TotalJackpotCents int64                  `json:"totalJackpotCents"`
+	BalanceCents      *int64                 `json:"balanceCents,omitempty"`
+	Paid              []paidTicketResponse   `json:"paid"`
+	Failed            []failedTicketResponse `json:"failed"`
 }
 
 type paidTicketResponse struct {
-	ID         string `json:"id"`
-	Coupon     string `json:"coupon"`
-	PrizeCents int64  `json:"prizeCents"`
+	ID           string `json:"id"`
+	Coupon       string `json:"coupon"`
+	PrizeCents   int64  `json:"prizeCents"`
+	JackpotCents int64  `json:"jackpotCents"`
 }
 
 type failedTicketResponse struct {
@@ -64,14 +66,15 @@ func (h *PayAllTicketsHandler) Handle(ctx fiber.Ctx) error {
 	}
 
 	response := payAllTicketsResponse{
-		PaidCount:       len(result.Paid),
-		TotalPrizeCents: result.TotalPrizeCents(),
-		BalanceCents:    result.BalanceCents,
-		Paid:            make([]paidTicketResponse, len(result.Paid)),
-		Failed:          make([]failedTicketResponse, len(result.Failed)),
+		PaidCount:         len(result.Paid),
+		TotalPrizeCents:   result.TotalPrizeCents(),
+		TotalJackpotCents: result.TotalJackpotCents(),
+		BalanceCents:      result.BalanceCents,
+		Paid:              make([]paidTicketResponse, len(result.Paid)),
+		Failed:            make([]failedTicketResponse, len(result.Failed)),
 	}
 	for i, paid := range result.Paid {
-		response.Paid[i] = paidTicketResponse{ID: paid.TicketID.String(), Coupon: paid.Coupon, PrizeCents: paid.PrizeCents}
+		response.Paid[i] = paidTicketResponse{ID: paid.TicketID.String(), Coupon: paid.Coupon, PrizeCents: paid.PrizeCents, JackpotCents: paid.JackpotCents}
 	}
 	balanceUnavailable := false
 	for i, failed := range result.Failed {

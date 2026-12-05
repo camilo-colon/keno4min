@@ -18,6 +18,7 @@ func TestBetsRecordItemMatchesTheContract(t *testing.T) {
 	ticket := &tickets.Ticket{
 		ID:        uuid.MustParse("0193a5c0-0000-7000-8000-000000000001"),
 		AdminID:   uuid.MustParse("0193a5c0-0000-7000-8000-000000000002"),
+		NodeID:    uuid.MustParse("0193a5c0-0000-7000-8000-000000000003"),
 		TIR:       4321,
 		Bets:      []tickets.Bet{{Nums: []uint{1, 64, 65, 80}, ValueCents: 258}},
 		CreatedAt: time.Date(2026, time.November, 20, 15, 0, 0, 0, time.UTC),
@@ -30,7 +31,7 @@ func TestBetsRecordItemMatchesTheContract(t *testing.T) {
 
 	want := map[string]types.AttributeValue{
 		"PK": &types.AttributeValueMemberS{Value: "BETS#4321"},
-		"SK": &types.AttributeValueMemberS{Value: "0193a5c0-0000-7000-8000-000000000002#0193a5c0-0000-7000-8000-000000000001"},
+		"SK": &types.AttributeValueMemberS{Value: "0193a5c0-0000-7000-8000-000000000002#0193a5c0-0000-7000-8000-000000000003#0193a5c0-0000-7000-8000-000000000001"},
 		"b": &types.AttributeValueMemberB{Value: []byte{
 			0x01, 0, 0, 0, 0, 0, 0, 0x80,
 			0x01, 0x80, 0, 0, 0, 0, 0, 0,
