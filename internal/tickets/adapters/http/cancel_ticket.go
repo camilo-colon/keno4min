@@ -42,6 +42,8 @@ func (h *CancelTicketHandler) Handle(ctx fiber.Ctx) error {
 		return ctx.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "ticket is already cancelled"})
 	case errors.Is(err, tickets.ErrTicketNotCancellable):
 		return ctx.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "ticket can no longer be cancelled"})
+	case errors.Is(err, ports.ErrTicketVersionConflict):
+		return ctx.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "ticket changed since it was read"})
 	case errors.Is(err, usecase.ErrDrawUnavailable):
 		return ctx.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": "current draw is unavailable"})
 	case errors.Is(err, ports.ErrBalanceUnavailable):

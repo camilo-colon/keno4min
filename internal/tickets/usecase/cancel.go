@@ -2,7 +2,6 @@ package usecase
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 	"uuid"
@@ -63,7 +62,9 @@ func (c *Cancel) Execute(ctx context.Context, params CancelParams) (*CancelResul
 	}
 	if err := c.repository.Update(ctx, ticket); err != nil {
 		_, debitErr := c.balance.Debit(context.WithoutCancel(ctx), cancellationReversal(ticket))
-		return nil, errors.Join(err, debitErr)
+		return nil, failedWrite(ctx, c.repository, ticket.ID, err, debitErr, func(reread *tickets.Ticket) error {
+			return reread.Cancel(params.CancelledBy, now)
+		})
 	}
 	return &CancelResult{BalanceCents: credit.BalanceAfterCents}, nil
 }

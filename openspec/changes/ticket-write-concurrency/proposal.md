@@ -34,7 +34,7 @@ Ninguna: `openspec/specs/` todavía no tiene capacidades.
 ## Impact
 
 - **Código:** `internal/tickets`:
-  - dominio: `Version` en `Ticket`;
+  - dominio: `Version` en `common.AggregateRoot`, que `Ticket` embebe (`internal/common`);
   - adaptador DynamoDB: `version` en el item, condición en `Update` y clasificación de la cancelación de la transacción;
   - puerto: error de conflicto;
   - casos de uso `Pay`, `Cancel` y `PayAll`: relectura para elegir la respuesta y relectura del pago masivo;

@@ -44,6 +44,8 @@ func (h *PayTicketHandler) Handle(ctx fiber.Ctx) error {
 		return ctx.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "ticket not found"})
 	case errors.Is(err, tickets.ErrTicketAlreadyPaid):
 		return ctx.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "ticket is already paid"})
+	case errors.Is(err, ports.ErrTicketVersionConflict):
+		return ctx.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "ticket changed since it was read"})
 	case errors.Is(err, tickets.ErrTicketNotPayable):
 		return ctx.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "ticket has no prize to pay"})
 	case errors.Is(err, ports.ErrBalanceUnavailable):

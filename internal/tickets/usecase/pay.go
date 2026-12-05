@@ -2,7 +2,6 @@ package usecase
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 	"uuid"
@@ -55,7 +54,9 @@ func (p *Pay) payTicket(ctx context.Context, ticket *tickets.Ticket, paidBy stri
 	}
 	if err := p.repository.Update(ctx, ticket); err != nil {
 		_, debitErr := p.balance.Debit(context.WithoutCancel(ctx), paymentReversal(ticket))
-		return nil, errors.Join(err, debitErr)
+		return nil, failedWrite(ctx, p.repository, ticket.ID, err, debitErr, func(reread *tickets.Ticket) error {
+			return reread.Pay(paidBy, p.now().UTC())
+		})
 	}
 	return &PayResult{PrizeCents: ticket.PrizeCents, JackpotCents: ticket.JackpotCents, BalanceCents: credit.BalanceAfterCents}, nil
 }

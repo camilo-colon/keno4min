@@ -41,15 +41,14 @@ const (
 type Ticket struct {
 	common.AggregateRoot
 
-	ID         uuid.UUID
-	Coupon     string
-	NodeID     uuid.UUID
-	AdminID    uuid.UUID
-	TIR        uint64
-	Bets       []Bet
-	Status     Status
-	PrizeCents int64
-	// JackpotCents is assigned by draw-engine; keno4min only preserves and pays it.
+	ID           uuid.UUID
+	Coupon       string
+	NodeID       uuid.UUID
+	AdminID      uuid.UUID
+	TIR          uint64
+	Bets         []Bet
+	Status       Status
+	PrizeCents   int64
 	JackpotCents int64
 	Balls        []uint8
 	CreatedBy    string

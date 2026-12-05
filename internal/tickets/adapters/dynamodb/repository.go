@@ -139,11 +139,10 @@ func (r Repository) Update(ctx context.Context, ticket *tickets.Ticket) error {
 	if err != nil {
 		return fmt.Errorf("marshal ticket %s: %w", ticket.ID, err)
 	}
-	transactItems := []types.TransactWriteItem{{Put: &types.Put{
-		TableName:           aws.String(r.tableName),
-		Item:                item,
-		ConditionExpression: aws.String("attribute_exists(PK)"),
-	}}}
+	// The adapter owns the version: it writes the next one and checks the one that was read.
+	nextVersion := ticket.Version + 1
+	item["version"] = &types.AttributeValueMemberN{Value: strconv.FormatInt(nextVersion, 10)}
+	transactItems := []types.TransactWriteItem{{Put: versionedPut(r.tableName, item, ticket.Version)}}
 	if ticket.Status == tickets.StatusCancelled {
 		transactItems = append(transactItems, types.TransactWriteItem{Delete: &types.Delete{
 			TableName: aws.String(r.tableName),
@@ -164,9 +163,48 @@ func (r Repository) Update(ctx context.Context, ticket *tickets.Ticket) error {
 		TransactItems: transactItems,
 	})
 	if err != nil {
+		if isTicketVersionConflict(err) {
+			return fmt.Errorf("update ticket %s: %w", ticket.ID, ports.ErrTicketVersionConflict)
+		}
 		return fmt.Errorf("update ticket %s: %w", ticket.ID, err)
 	}
+	ticket.Version = nextVersion
 	return nil
+}
+
+// versionedPut rewrites the ticket only if it still has the version that was read. Items
+// older than the version have no attribute, which counts as 0; draw-engine's ADD on such
+// an item leaves 1, which no longer matches.
+func versionedPut(tableName string, item map[string]types.AttributeValue, readVersion int64) *types.Put {
+	put := &types.Put{
+		TableName:                aws.String(tableName),
+		Item:                     item,
+		ExpressionAttributeNames: map[string]string{"#version": "version"},
+	}
+	if readVersion > 0 {
+		put.ConditionExpression = aws.String("#version = :read")
+		put.ExpressionAttributeValues = map[string]types.AttributeValue{
+			":read": &types.AttributeValueMemberN{Value: strconv.FormatInt(readVersion, 10)},
+		}
+		return put
+	}
+	put.ConditionExpression = aws.String("attribute_exists(PK) AND (attribute_not_exists(#version) OR #version = :zero)")
+	put.ExpressionAttributeValues = map[string]types.AttributeValue{
+		":zero": &types.AttributeValueMemberN{Value: "0"},
+	}
+	return put
+}
+
+// isTicketVersionConflict reports whether the ticket put, always the first operation,
+// was the one that failed its condition. Any other reason (a hot counter, a write in
+// progress, throttling) stays a generic failure.
+func isTicketVersionConflict(err error) bool {
+	canceled, ok := errors.AsType[*types.TransactionCanceledException](err)
+	if !ok || len(canceled.CancellationReasons) == 0 {
+		return false
+	}
+	code := canceled.CancellationReasons[0].Code
+	return code != nil && *code == "ConditionalCheckFailed"
 }
 
 func (r Repository) GetByID(ctx context.Context, id uuid.UUID) (*tickets.Ticket, error) {

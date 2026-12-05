@@ -29,7 +29,7 @@ Estado actual relevante:
 
 ### 1. La versión vive en el agregado y la incrementa el adaptador
 
-`Ticket` gana `Version int64`, que `fromItem` llena y `toItem` escribe en el atributo `version` **sin** `omitempty` (con `omitempty` la venta no escribiría el `0`). El adaptador es quien sabe que el tiquete está guardado con versiones: `Update` escribe `version = ticket.Version + 1` y, solo si la transacción se confirma, actualiza `ticket.Version`. El dominio no incrementa nada; solo transporta la versión leída.
+`Version int64` vive en `common.AggregateRoot` (`internal/common/aggregate_root.go`), que `Ticket` embebe, para que cualquier otro agregado tenga el mismo token de concurrencia sin declararlo. Como campo promovido se lee y escribe como `ticket.Version`, y desde Go 1.27 (el `go` de `go.mod`) también puede ser clave de un literal: `tickets.Ticket{Version: item.Version, ...}`. `fromItem` lo llena y `toItem` escribe en el atributo `version` **sin** `omitempty` (con `omitempty` la venta no escribiría el `0`). El adaptador es quien sabe que el tiquete está guardado con versiones: `Update` escribe `version = ticket.Version + 1` y, solo si la transacción se confirma, actualiza `ticket.Version`. El dominio no incrementa nada; solo transporta la versión leída.
 
 La condición del `Put` en `Update`:
 
@@ -37,6 +37,8 @@ La condición del `Put` en `Update`:
 - versión leída `0`: `attribute_exists(PK) AND (attribute_not_exists(#version) OR #version = :zero)`, porque un item anterior a este change no tiene el atributo, y el `ADD` de draw-engine sobre un item sin `version` deja `1`, que ya no coincide.
 
 Como `#version = :read` solo es verdadero si el atributo existe, cubre también `attribute_exists(PK)`.
+
+*Alternativa descartada:* un campo `version` sin exportar en `AggregateRoot`, con `Version()` y `SetVersion()`. El adaptador vive en otro paquete y necesita escribirlo, así que el setter sería público: sin protección real y en contra del estilo de `Ticket`, que expone sus campos. El error de conflicto (`ports.ErrTicketVersionConflict`) y la condición del `Put` siguen siendo propios de tickets: se generalizan cuando un segundo agregado use el bloqueo.
 
 *Alternativa descartada:* una marca de tiempo (`updatedAt`) como versión. Dos escritores en el mismo milisegundo o con relojes distintos la anulan, y draw-engine ya acordó un contador.
 

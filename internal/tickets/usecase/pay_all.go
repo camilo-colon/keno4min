@@ -83,7 +83,16 @@ func (p *PayAll) Execute(ctx context.Context, params PayAllParams) (*PayAllResul
 	}
 
 	result := &PayAllResult{Paid: []PaidTicket{}, Failed: []FailedTicket{}}
-	for _, ticket := range winners {
+	for _, candidate := range winners {
+		// The listing only picks candidates; the base item has the state, amount and version.
+		ticket, err := p.repository.GetByID(ctx, candidate.ID)
+		if err != nil {
+			result.Failed = append(result.Failed, FailedTicket{TicketID: candidate.ID, Coupon: candidate.Coupon, Err: err})
+			continue
+		}
+		if ticket.NodeID != params.NodeID {
+			continue
+		}
 		paid, err := p.pay.payTicket(ctx, ticket, params.PaidBy)
 		if err != nil {
 			result.Failed = append(result.Failed, FailedTicket{TicketID: ticket.ID, Coupon: ticket.Coupon, Err: err})

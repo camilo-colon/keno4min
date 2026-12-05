@@ -12,6 +12,8 @@ import (
 var (
 	ErrInvalidCursor  = errors.New("invalid pagination cursor")
 	ErrTicketNotFound = errors.New("ticket not found")
+	// ErrTicketVersionConflict means the ticket changed after it was read, so the write was rejected.
+	ErrTicketVersionConflict = errors.New("ticket changed since it was read")
 )
 
 type ListParams struct {

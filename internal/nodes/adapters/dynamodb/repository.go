@@ -30,8 +30,6 @@ func NewDynamodbRepository(client *dynamodb.Client, cfg *config.Config) *Reposit
 }
 
 func (r Repository) FindById(ctx context.Context, id uuid.UUID) (*nodes.Node, error) {
-	idStr := id.String()
-	fmt.Println(idStr)
 	output, err := r.client.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName: aws.String(r.tableName),
 		Key: map[string]types.AttributeValue{

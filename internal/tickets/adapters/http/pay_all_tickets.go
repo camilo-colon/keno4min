@@ -93,6 +93,8 @@ func failureReason(err error) string {
 	switch {
 	case errors.Is(err, ports.ErrBalanceUnavailable):
 		return "balance_unavailable"
+	case errors.Is(err, ports.ErrTicketVersionConflict):
+		return "version_conflict"
 	case errors.Is(err, tickets.ErrTicketAlreadyPaid):
 		return "already_paid"
 	case errors.Is(err, tickets.ErrTicketNotPayable):

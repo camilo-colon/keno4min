@@ -11,27 +11,27 @@ import (
 )
 
 type ticketItem struct {
-	PK         string    `dynamodbav:"PK"`
-	SK         string    `dynamodbav:"SK"`
-	GSI1PK     string    `dynamodbav:"GSI1PK"`
-	GSI1SK     string    `dynamodbav:"GSI1SK"`
-	GSI2PK     string    `dynamodbav:"GSI2PK"`
-	GSI2SK     string    `dynamodbav:"GSI2SK"`
-	TicketID   string    `dynamodbav:"ticketId"`
-	Coupon     string    `dynamodbav:"coupon"`
-	NodeID     string    `dynamodbav:"nodeId"`
-	AdminID    string    `dynamodbav:"adminId,omitempty"`
-	TIR        uint64    `dynamodbav:"tir"`
-	Bets       []betItem `dynamodbav:"bets"`
-	Status     string    `dynamodbav:"status"`
-	PrizeCents int64     `dynamodbav:"prizeCents"`
-	// omitempty: a new ticket has no jackpot assigned and a missing attribute reads as 0.
-	JackpotCents int64  `dynamodbav:"jackpotCents,omitempty"`
-	Balls        []uint `dynamodbav:"balls,omitempty"`
-	CreatedBy    string `dynamodbav:"createdBy"`
-	CreatedAt    string `dynamodbav:"createdAt"`
-	PaidBy       string `dynamodbav:"paidBy,omitempty"`
-	PaidAt       string `dynamodbav:"paidAt,omitempty"`
+	PK           string    `dynamodbav:"PK"`
+	SK           string    `dynamodbav:"SK"`
+	GSI1PK       string    `dynamodbav:"GSI1PK"`
+	GSI1SK       string    `dynamodbav:"GSI1SK"`
+	GSI2PK       string    `dynamodbav:"GSI2PK"`
+	GSI2SK       string    `dynamodbav:"GSI2SK"`
+	TicketID     string    `dynamodbav:"ticketId"`
+	Coupon       string    `dynamodbav:"coupon"`
+	NodeID       string    `dynamodbav:"nodeId"`
+	AdminID      string    `dynamodbav:"adminId,omitempty"`
+	TIR          uint64    `dynamodbav:"tir"`
+	Bets         []betItem `dynamodbav:"bets"`
+	Status       string    `dynamodbav:"status"`
+	PrizeCents   int64     `dynamodbav:"prizeCents"`
+	Version      int64     `dynamodbav:"version"`
+	JackpotCents int64     `dynamodbav:"jackpotCents,omitempty"`
+	Balls        []uint    `dynamodbav:"balls,omitempty"`
+	CreatedBy    string    `dynamodbav:"createdBy"`
+	CreatedAt    string    `dynamodbav:"createdAt"`
+	PaidBy       string    `dynamodbav:"paidBy,omitempty"`
+	PaidAt       string    `dynamodbav:"paidAt,omitempty"`
 }
 
 // createdAtLayout fixes the millisecond width so lexical order matches chronological order.
@@ -115,6 +115,7 @@ func toItem(ticket *tickets.Ticket) ticketItem {
 		Status:       string(ticket.Status),
 		PrizeCents:   ticket.PrizeCents,
 		JackpotCents: ticket.JackpotCents,
+		Version:      ticket.Version,
 		Balls:        toBallItems(ticket.Balls),
 		CreatedBy:    ticket.CreatedBy,
 		CreatedAt:    createdAt,
@@ -155,6 +156,7 @@ func fromItem(item ticketItem) (*tickets.Ticket, error) {
 	}
 
 	return &tickets.Ticket{
+		Version:      item.Version,
 		ID:           id,
 		Coupon:       item.Coupon,
 		NodeID:       nodeID,
